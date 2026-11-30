@@ -1,7 +1,7 @@
 [versions]
 # Project versions
 nativeBuildTools = "1.1.20"
-metadataRepository = "1.0.23"
+metadataRepository = "1.0.24"
 
 # External dependencies
 spock = "2.4-groovy-4.0"
