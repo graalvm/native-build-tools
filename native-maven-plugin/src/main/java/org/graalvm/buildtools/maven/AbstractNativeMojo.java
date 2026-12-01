@@ -111,6 +111,9 @@ public abstract class AbstractNativeMojo extends AbstractSkippableMojo {
     @Parameter(alias = "metadataRepository")
     protected MetadataRepositoryConfiguration metadataRepositoryConfiguration;
 
+    @Parameter(property = "metadataRepositoryCompatibility")
+    protected String metadataRepositoryCompatibility;
+
     @Parameter(defaultValue = "3")
     protected int metadataRepositoryMaxRetries;
 

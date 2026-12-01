@@ -40,6 +40,8 @@
  */
 package org.graalvm.reachability.internal.index.artifacts;
 
+import org.graalvm.reachability.CompatibilityConfiguration;
+
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -49,15 +51,23 @@ public class Artifact {
     private final boolean latest;
     private final boolean override;
     private final boolean notForNativeImage;
+    private final CompatibilityConfiguration compatibility;
     private final Pattern defaultForPattern;
 
     public Artifact(Set<String> versions, String directory,
                     boolean latest, boolean override, String defaultFor, boolean notForNativeImage) {
+        this(versions, directory, latest, override, defaultFor, notForNativeImage, null);
+    }
+
+    public Artifact(Set<String> versions, String directory,
+                    boolean latest, boolean override, String defaultFor, boolean notForNativeImage,
+                    CompatibilityConfiguration compatibility) {
         this.versions = versions;
         this.directory = directory;
         this.latest = latest;
         this.override = override;
         this.notForNativeImage = notForNativeImage;
+        this.compatibility = compatibility;
         this.defaultForPattern = (defaultFor == null ? null : Pattern.compile(defaultFor));
     }
 
@@ -75,6 +85,10 @@ public class Artifact {
 
     public boolean isOverride() {
         return override;
+    }
+
+    public CompatibilityConfiguration getCompatibility() {
+        return compatibility;
     }
 
     public boolean isDefaultFor(String version) {

@@ -47,6 +47,7 @@ import org.graalvm.buildtools.model.resources.NativeImageFlags;
 import org.graalvm.buildtools.utils.ArtifactSelection;
 import org.graalvm.buildtools.utils.NativeImageLayerArguments;
 import org.graalvm.buildtools.utils.NativeImageUtils;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.gradle.api.Transformer;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.FileSystemLocation;
@@ -65,7 +66,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -73,6 +76,7 @@ import java.util.stream.Collectors;
  * Converts options to native-image arguments. §FS-native-invocation.3.
  */
 public class NativeImageCommandLineProvider implements CommandLineArgumentProvider {
+
     private static final Logger LOGGER = LoggerFactory.getLogger(NativeImageCommandLineProvider.class);
 
     private static final Transformer<Boolean, Boolean> NEGATE = b -> !b;
@@ -217,6 +221,7 @@ public class NativeImageCommandLineProvider implements CommandLineArgumentProvid
                 cliArgs.add("--pgo=" + profile);
             }
         }
+        cliArgs.addAll(metadataRepositoryCompatibilityArgs(options));
         cliArgs.addAll(options.getBuildArgs().get());
 
         List<String> actualCliArgs;
@@ -232,6 +237,21 @@ public class NativeImageCommandLineProvider implements CommandLineArgumentProvid
             actualCliArgs.add(options.getMainClass().get());
         }
         return Collections.unmodifiableList(actualCliArgs);
+    }
+
+    private static List<String> metadataRepositoryCompatibilityArgs(NativeImageOptions options) {
+        // Select repository arguments by their owning module. §common/FS-common-libraries.5.1.
+        Set<String> selectors = options.getMetadataRepositoryCompatibilitySelectors().get();
+        if (selectors.contains("none")) {
+            return Collections.emptyList();
+        }
+        LinkedHashSet<String> selectedArgs = new LinkedHashSet<>();
+        for (Map.Entry<String, CompatibilityConfiguration> entry : options.getMetadataRepositoryCompatibility().get().entrySet()) {
+            if (!selectors.contains(entry.getKey())) {
+                selectedArgs.addAll(entry.getValue().getArgs());
+            }
+        }
+        return new ArrayList<>(selectedArgs);
     }
 
     /**

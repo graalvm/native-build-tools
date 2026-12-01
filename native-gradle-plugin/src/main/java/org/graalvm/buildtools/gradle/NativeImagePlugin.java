@@ -46,6 +46,7 @@ import org.graalvm.buildtools.agent.AgentConfiguration;
 import org.graalvm.buildtools.agent.AgentMode;
 import org.graalvm.buildtools.gradle.dsl.GraalVMExtension;
 import org.graalvm.buildtools.gradle.dsl.GraalVMReachabilityMetadataRepositoryExtension;
+import org.graalvm.buildtools.gradle.dsl.NativeImageCompileOptions;
 import org.graalvm.buildtools.gradle.dsl.NativeImageOptions;
 import org.graalvm.buildtools.gradle.dsl.NativeImageLayer;
 import org.graalvm.buildtools.gradle.dsl.agent.AgentOptions;
@@ -78,6 +79,7 @@ import org.graalvm.buildtools.utils.JUnitPlatformNativeDependenciesHelper;
 import org.graalvm.buildtools.utils.JUnitUtils;
 import org.graalvm.buildtools.utils.NativeImageLayerArguments;
 import org.graalvm.buildtools.utils.SharedConstants;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.MissingMetadataCommandSupport;
 import org.gradle.api.Action;
@@ -531,6 +533,7 @@ public class NativeImagePlugin implements Plugin<Project> {
             });
 
             configureJvmReachabilityConfigurationDirectories(project, graalExtension, options, sourceSet);
+            configureJvmReachabilityCompatibilityOptions(project, graalExtension, sourceSet, options);
             configureJvmReachabilityExcludeConfigArgs(project, graalExtension, options, sourceSet);
         });
     }
@@ -634,6 +637,7 @@ public class NativeImagePlugin implements Plugin<Project> {
             configureLayerSelectionValidation(project, tasks, taskName, layerOptions, task);
             SourceSet mainSourceSet = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
             configureJvmReachabilityConfigurationDirectories(project, graalExtension, layerOptions, mainSourceSet);
+            configureJvmReachabilityCompatibilityOptions(project, graalExtension, mainSourceSet, layerOptions);
             configureJvmReachabilityExcludeConfigArgs(project, graalExtension, layerOptions, mainSourceSet);
             layer.getOutputFile().convention(task.flatMap(BuildNativeImageTask::getCreatedLayerFile));
         });
@@ -695,6 +699,43 @@ public class NativeImagePlugin implements Plugin<Project> {
 
     private static File getConfigurationDirectory(DirectoryConfiguration configuration) {
         return configuration.getDirectory().toAbsolutePath().toFile();
+    }
+
+    private void configureJvmReachabilityCompatibilityOptions(Project project,
+                                                               GraalVMExtension graalExtension,
+                                                               SourceSet sourceSet,
+                                                               NativeImageCompileOptions options) {
+        GraalVMReachabilityMetadataRepositoryExtension extension = reachabilityExtensionOn(graalExtension);
+        Provider<GraalVMReachabilityMetadataService> metadataServiceProvider = graalVMReachabilityMetadataService(project, extension);
+        Provider<ResolvedComponentResult> rootComponent = project.getConfigurations()
+                .getByName(sourceSet.getRuntimeClasspathConfigurationName())
+                .getIncoming()
+                .getResolutionResult()
+                .getRootComponent();
+        SetProperty<String> excludedModulesProperty = extension.getExcludedModules();
+        MapProperty<String, String> moduleToConfigVersion = extension.getModuleToConfigVersion();
+        Property<URI> uri = extension.getUri();
+        ProviderFactory providers = project.getProviders();
+        Provider<Map<String, CompatibilityConfiguration>> compatibilityOptions = extension.getEnabled().flatMap(
+                serializableTransformerOf(enabled -> {
+                    if (!Boolean.TRUE.equals(enabled) || !uri.isPresent()) {
+                        return providers.provider(Collections::emptyMap);
+                    }
+                    Set<String> excludedModules = excludedModulesProperty.getOrElse(Collections.emptySet());
+                    Map<String, String> forcedVersions = moduleToConfigVersion.getOrElse(Collections.emptyMap());
+                    return metadataServiceProvider.map(serializableTransformerOf(service -> {
+                        Set<ResolvedComponentResult> components = findAllComponentsFrom(rootComponent.get());
+                        return service.findConfigurationsForModules(excludedModules, forcedVersions,
+                                        components.stream().map(ResolvedComponentResult::getModuleVersion).collect(Collectors.toList()))
+                                .stream()
+                                .filter(configuration -> configuration.getCompatibility().isPresent())
+                                .collect(Collectors.toMap(
+                                        configuration -> configuration.getGroupId() + ":" + configuration.getArtifactId(),
+                                        configuration -> configuration.getCompatibility().orElseThrow()));
+                    }));
+                }));
+        options.getMetadataRepositoryCompatibility().putAll(compatibilityOptions);
+        options.getMetadataRepositoryCompatibilitySelectors().set(extension.getCompatibility());
     }
 
     private Provider<List<File>> graalVMReachabilityQueryForConfigDirectories(Project project, GraalVMExtension graalExtension,
@@ -943,14 +984,22 @@ public class NativeImagePlugin implements Plugin<Project> {
         graalvmNative.getGeneratedResourcesDirectory().set(project.getLayout()
             .getBuildDirectory()
             .dir("native/generated/"));
-        configureNativeConfigurationRepo((ExtensionAware) graalvmNative);
+        configureNativeConfigurationRepo(project, (ExtensionAware) graalvmNative);
         return graalvmNative;
     }
 
-    private void configureNativeConfigurationRepo(ExtensionAware graalvmNative) {
+    private void configureNativeConfigurationRepo(Project project, ExtensionAware graalvmNative) {
         GraalVMReachabilityMetadataRepositoryExtension configurationRepository = graalvmNative.getExtensions().create("metadataRepository", GraalVMReachabilityMetadataRepositoryExtension.class);
         // Defaults stay enabled and pinnable through version or URI. §FS-resources-and-metadata.3.
         configurationRepository.getEnabled().convention(true);
+        configurationRepository.getCompatibility().convention(
+                project.getProviders()
+                        .gradleProperty("org.graalvm.buildtools.metadataRepository.compatibility")
+                        .map(serializableTransformerOf(value -> Arrays.stream(value.split(","))
+                                .map(String::trim)
+                                .filter(selector -> !selector.isEmpty())
+                                .collect(Collectors.toSet())))
+                        .orElse(Set.of("all")));
         configurationRepository.getVersion().convention(VersionInfo.METADATA_REPO_VERSION);
         configurationRepository.getUri().convention(configurationRepository.getVersion().map(serializableTransformerOf(this::getReachabilityMetadataRepositoryUrlForVersion)));
         configurationRepository.getExcludedModules().convention(Collections.emptySet());

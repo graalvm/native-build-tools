@@ -1,0 +1,10 @@
+[
+  {
+    "tested-versions": ["1.0"],
+    "metadata-version": "1.0",
+    "allowed-packages": [],
+    "compatibility": {
+      "args": ["--initialize-at-build-time=com.foo.Legacy"]
+    }
+  }
+]

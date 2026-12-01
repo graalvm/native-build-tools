@@ -43,6 +43,7 @@ package org.graalvm.buildtools.gradle.dsl;
 import org.graalvm.buildtools.gradle.dsl.agent.DeprecatedAgentOptions;
 import org.graalvm.buildtools.gradle.tasks.CreateLayerOptions;
 import org.graalvm.buildtools.gradle.tasks.LayerOptions;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.gradle.api.Action;
 import org.gradle.api.DomainObjectSet;
 import org.gradle.api.artifacts.Configuration;
@@ -53,6 +54,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
@@ -187,6 +189,12 @@ public interface NativeImageCompileOptions {
      */
     @Input
     MapProperty<Object, List<String>> getExcludeConfig();
+
+    @Input
+    MapProperty<String, CompatibilityConfiguration> getMetadataRepositoryCompatibility();
+
+    @Input
+    SetProperty<String> getMetadataRepositoryCompatibilitySelectors();
 
     @Nested
     NativeResourcesOptions getResources();

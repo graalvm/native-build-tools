@@ -51,6 +51,7 @@ import org.graalvm.buildtools.gradle.tasks.LayerOptions;
 import org.graalvm.buildtools.gradle.tasks.UseLayerOptions;
 import org.graalvm.buildtools.utils.SharedConstants;
 import org.graalvm.buildtools.utils.NativeImageLayerArguments;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.gradle.api.Action;
 import org.gradle.api.DomainObjectSet;
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -63,6 +64,7 @@ import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
@@ -277,6 +279,12 @@ public abstract class BaseNativeImageOptions implements NativeImageOptions {
     @Input
     public abstract MapProperty<Object, List<String>> getExcludeConfig();
 
+    @Override
+    public abstract MapProperty<String, CompatibilityConfiguration> getMetadataRepositoryCompatibility();
+
+    @Override
+    public abstract SetProperty<String> getMetadataRepositoryCompatibilitySelectors();
+
     @Nested
     public abstract NativeResourcesOptions getResources();
 
@@ -309,6 +317,8 @@ public abstract class BaseNativeImageOptions implements NativeImageOptions {
         getImageName().convention(defaultImageName);
         getUseFatJar().convention(false);
         getPgoInstrument().convention(false);
+        getMetadataRepositoryCompatibility().convention(Map.of());
+        getMetadataRepositoryCompatibilitySelectors().convention(List.of());
         getLayerNames().convention(List.of());
         DirectoryProperty pgoProfileDir = objectFactory.directoryProperty();
         pgoProfileDir.convention(layout.getProjectDirectory().dir("src/pgo-profiles/" + name));

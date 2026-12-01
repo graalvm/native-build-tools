@@ -306,6 +306,8 @@ public abstract class AbstractNativeImageMojo extends AbstractNativeMojo {
             cliArgs.addAll(layerUseArgs);
         }
 
+        cliArgs.addAll(selectedMetadataCompatibilityArgs());
+
         if (buildArgs != null && !buildArgs.isEmpty()) {
             cliArgs.addAll(processBuildArgs(buildArgs));
         }
@@ -380,6 +382,32 @@ public abstract class AbstractNativeImageMojo extends AbstractNativeMojo {
         Path executable = NativeImageConfigurationUtils.getNativeImageSupportingToolchain(
                 logger, toolchainManager, session, enforceToolchain);
         return NativeImageUtils.isGraalVMVersionAtLeast(getVersionInformation(logger, executable), 25, 1);
+    }
+
+    protected List<String> selectedMetadataCompatibilityArgs() {
+        // Select repository arguments by their owning module. §common/FS-common-libraries.5.1.
+        Set<String> selectors = new HashSet<>();
+        if (metadataRepositoryCompatibility != null) {
+            // Reads package exclusions from the CLI.
+            Arrays.stream(metadataRepositoryCompatibility.split(","))
+                    .map(String::trim)
+                    .forEach(selectors::add);
+        } else if (metadataRepositoryConfiguration != null && metadataRepositoryConfiguration.getCompatibility() != null) {
+            // Reads package exclusions from the POM.
+            selectors.addAll(metadataRepositoryConfiguration.getCompatibility());
+        }
+        if (selectors.contains("none")) {
+            return Collections.emptyList();
+        }
+
+        LinkedHashSet<String> selectedArgs = new LinkedHashSet<>();
+        for (var configuration : metadataRepositoryConfigurations) {
+            String module = configuration.getGroupId() + ":" + configuration.getArtifactId();
+            if (!selectors.contains(module)) {
+                configuration.getCompatibility().ifPresent(compatibility -> selectedArgs.addAll(compatibility.getArgs()));
+            }
+        }
+        return new ArrayList<>(selectedArgs);
     }
 
     static List<String> processBuildArgs(List<String> buildArgs) {
