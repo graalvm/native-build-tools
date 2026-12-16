@@ -179,6 +179,56 @@ class Issue537Test {
         contains(file("build/native/generated/generateTestResourcesConfigFile/resource-config.json").text, '"pattern": "\\\\Qdb/mysql_conf_override\\\\E"')
     }
 
+    // Native-test-specific exclusions must extend, rather than replace, the resource detection defaults. §FS-native-tests.1.
+    def "native test resource detection retains default exclusions"() {
+        given:
+        withSample("java-application-with-resources")
+        file("src/test/resources/META-INF/services").mkdirs()
+        file('src/test/resources/META-INF/services/org.graalvm.demo.ResourceDetectionExclusionsTest$ExampleService').text =
+                'org.graalvm.demo.ResourceDetectionExclusionsTest$ExampleServiceProvider'
+        file("src/test/resources/META-INF/native-image/example").mkdirs()
+        file("src/test/resources/META-INF/native-image/example/reachability-metadata.json").text = '{}'
+        file("src/test/java/org/graalvm/demo/ResourceDetectionExclusionsTest.java").text = """
+package org.graalvm.demo;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.ServiceLoader;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class ResourceDetectionExclusionsTest {
+    @Test
+    void loadsServiceProvider() throws Exception {
+        String serviceResource = "META-INF/services/" + ExampleService.class.getName();
+        assertEquals(1, Collections.list(ResourceDetectionExclusionsTest.class.getClassLoader().getResources(serviceResource)).size());
+        assertEquals(1, ServiceLoader.load(ExampleService.class).stream().count());
+    }
+
+    public interface ExampleService {
+    }
+
+    public static final class ExampleServiceProvider implements ExampleService {
+    }
+}
+"""
+
+        when:
+        run 'nativeTest'
+
+        then:
+        tasks {
+            succeeded ':jar', ':nativeTest'
+            doesNotContain ':build', ':run'
+        }
+
+        and:
+        def resourceConfig = file("build/native/generated/generateTestResourcesConfigFile/resource-config.json").text
+        !resourceConfig.contains("META-INF/services/")
+        !resourceConfig.contains("META-INF/native-image/")
+    }
+
     @Unroll("can run native tests which uses resources using #pattern with JUnit Platform #junitVersion")
     def "can run native tests which uses resources"() {
         given:
