@@ -1,6 +1,10 @@
 [[changelog]]
 == Changelog
 
+== Release 1.1.23
+
+- Gradle `nativeTest` now preserves the default resource detection exclusions when it also excludes the generated JUnit test discovery list.
+
 == Release 1.1.12
 
 - Gradle Native Image executable discovery now distinguishes explicitly configured launchers from

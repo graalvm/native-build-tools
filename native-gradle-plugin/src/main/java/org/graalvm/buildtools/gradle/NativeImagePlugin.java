@@ -1236,9 +1236,12 @@ public class NativeImagePlugin implements Plugin<Project> {
         classpath.from(configurations.getByName(imageClasspathConfigurationNameFor(binaryName)));
         classpath.from(sourceSet.getOutput().getClassesDirs());
         classpath.from(sourceSet.getOutput().getResourcesDir());
-        testExtension.getResources().getDetectionOptions().getEnabled().convention(true);
+        var resourceDetectionOptions = testExtension.getResources().getDetectionOptions();
+        resourceDetectionOptions.getEnabled().convention(true);
         // Native tests include test source-set resources by default; omit the generated discovery list. §FS-native-tests.1.
-        testExtension.getResources().getDetectionOptions().getDetectionExclusionPatterns().add(JUNIT_PLATFORM_UNIQUE_IDS_RESOURCE_PATTERN);
+        Set<String> testResourceDetectionExclusions = new LinkedHashSet<>(SharedConstants.DEFAULT_EXCLUDES_FOR_RESOURCE_DETECTION);
+        testResourceDetectionExclusions.add(JUNIT_PLATFORM_UNIQUE_IDS_RESOURCE_PATTERN); // Just using getDetectionExclusionPatterns().add overrides the convention
+        resourceDetectionOptions.getDetectionExclusionPatterns().convention(testResourceDetectionExclusions);
 
         return testExtension;
     }

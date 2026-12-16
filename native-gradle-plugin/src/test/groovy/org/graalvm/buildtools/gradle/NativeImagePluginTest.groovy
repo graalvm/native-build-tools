@@ -96,6 +96,22 @@ class NativeImagePluginTest extends Specification {
         taskDescription("generateTestResourcesConfigFile") == "Scans resources and generates a resource-config.json file for the test binary."
     }
 
+    // Native-test-specific exclusions must extend, rather than replace, the resource detection defaults. §FS-native-tests.1.
+    def "native test resource detection retains the default exclusions"() {
+        when:
+        project.plugins.apply("java")
+        def detectionOptions = project.extensions.getByType(GraalVMExtension)
+                .binaries.test.resources.detectionOptions
+
+        then:
+        detectionOptions.enabled.get()
+        detectionOptions.detectionExclusionPatterns.get().containsAll(
+                "META-INF/services/.*",
+                "META-INF/native-image/.*",
+                "junit-platform-unique-ids.*"
+        )
+    }
+
     def "named layers own dedicated tasks and can be assigned to binaries"() {
         given:
         project.plugins.apply("java")
