@@ -1,6 +1,6 @@
 [versions]
 # Project versions
-nativeBuildTools = "1.1.22"
+nativeBuildTools = "1.1.23-SNAPSHOT"
 metadataRepository = "1.0.25"
 
 # External dependencies
