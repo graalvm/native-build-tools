@@ -9,9 +9,12 @@ import org.apache.maven.artifact.handler.DefaultArtifactHandler
 import org.apache.maven.project.MavenProject
 import org.codehaus.plexus.logging.Logger
 import org.eclipse.aether.resolution.ArtifactRequest
+import org.graalvm.buildtools.maven.config.MetadataRepositoryConfiguration
 import org.graalvm.buildtools.maven.config.UseLayerConfiguration
 import org.graalvm.buildtools.model.resources.NativeImageFlags
 import org.graalvm.buildtools.utils.NativeImageLayerRuntime
+import org.graalvm.reachability.CompatibilityConfiguration
+import org.graalvm.reachability.DirectoryConfiguration
 import spock.lang.Issue
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -23,6 +26,39 @@ import java.nio.file.Path
 class AbstractNativeImageMojoTest extends Specification {
     @TempDir
     Path testDirectory
+
+    def "repository compatibility selection #cli overrides POM selection #pom"() {
+        given:
+        def argument = "--initialize-at-build-time=com.example.Legacy"
+        def otherArgument = "--initialize-at-run-time=com.other.Legacy"
+        def explicitArgument = "--initialize-at-run-time=com.example.UserChoice"
+        def mojo = newMojo([explicitArgument])
+        mojo.imageClasspath.add(testDirectory.resolve("application.jar"))
+        mojo.metadataRepositoryConfigurations.add(new DirectoryConfiguration(
+                "com.example", "library", "1.0", testDirectory, false,
+                new CompatibilityConfiguration([argument])))
+        mojo.metadataRepositoryConfigurations.add(new DirectoryConfiguration(
+                "com.other", "library", "1.0", testDirectory, false,
+                new CompatibilityConfiguration([otherArgument])))
+        mojo.metadataRepositoryConfiguration = new MetadataRepositoryConfiguration(compatibility: pom)
+        mojo.metadataRepositoryCompatibility = cli
+
+        when:
+        def args = mojo.getBuildArgs()
+
+        then:
+        args.contains(explicitArgument)
+        args.contains(argument) == expectLibrary
+        args.contains(otherArgument) == expectOther
+
+        where:
+        cli                   | pom                     | expectLibrary | expectOther
+        null                  | null                    | true          | true
+        "all"                 | ["none"]                | true          | true
+        "none"                | null                    | false         | false
+        "com.example:library" | null                    | false         | true
+        null                  | ["com.example:library"] | false         | true
+    }
 
     // Protects the deprecated Maven fallback parameter surface. §FS-config-model.1.
     @Issue("https://github.com/graalvm/native-build-tools/issues/991")

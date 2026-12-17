@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import java.io.File;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -138,6 +139,18 @@ class SingleModuleJsonVersionToConfigDirectoryIndexTest {
         latest = index.findLatestConfigurationFor("com.foo", "bar", "2.0");
         assertTrue(latest.isPresent());
         assertEquals(repoPath.resolve("2.0"), latest.get().getDirectory());
+    }
+
+    @Test
+    void checkIndexWithCompatibilityOptions() throws URISyntaxException {
+        withIndex("artifact-compatibility/com.foo/bar");
+
+        Optional<DirectoryConfiguration> config = index.findConfiguration("com.foo", "bar", "1.0");
+        assertTrue(config.isPresent());
+        assertTrue(config.get().getCompatibility().isPresent());
+        assertEquals(
+                List.of("--initialize-at-build-time=com.foo.Legacy"),
+                config.get().getCompatibility().get().getArgs());
     }
 
     @Test

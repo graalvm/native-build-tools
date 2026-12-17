@@ -42,6 +42,7 @@ package org.graalvm.reachability.internal.index.artifacts;
 
 import com.github.openjson.JSONArray;
 import com.github.openjson.JSONObject;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.internal.UncheckedIOException;
 
@@ -130,7 +131,7 @@ public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToC
                 .filter(predicate)
                 .findFirst()
                 .map(artifact -> new DirectoryConfiguration(groupId, artifactId, version,
-                        moduleRoot.resolve(artifact.getDirectory()), artifact.isOverride()));
+                        moduleRoot.resolve(artifact.getDirectory()), artifact.isOverride(), artifact.getCompatibility()));
     }
 
     private Artifact fromJson(JSONObject json) {
@@ -140,7 +141,8 @@ public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToC
         boolean override = json.optBoolean("override");
         String defaultFor = json.optString("default-for", null);
         boolean notForNativeImage = json.optBoolean("not-for-native-image");
-        return new Artifact(testVersions, directory, latest, override, defaultFor, notForNativeImage);
+        CompatibilityConfiguration compatibility = readCompatibility(json.optJSONObject("compatibility"));
+        return new Artifact(testVersions, directory, latest, override, defaultFor, notForNativeImage, compatibility);
     }
 
     private Set<String> readTestedVersions(JSONArray array) {
@@ -151,6 +153,18 @@ public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToC
             }
         }
         return testVersions;
+    }
+
+    private CompatibilityConfiguration readCompatibility(JSONObject json) {
+        if (json == null) {
+            return null;
+        }
+        JSONArray args = json.getJSONArray("args");
+        List<String> values = new ArrayList<>(args.length());
+        for (int i = 0; i < args.length(); i++) {
+            values.add(args.getString(i));
+        }
+        return new CompatibilityConfiguration(values);
     }
 
 }

@@ -61,6 +61,14 @@ public interface GraalVMReachabilityMetadataRepositoryExtension {
     Property<Boolean> getEnabled();
 
     /**
+     * Controls repository compatibility arguments. Defaults to {@code all}; {@code none} disables them all.
+     * Use {@code groupId:artifactId} entries to disable arguments for individual modules.
+     *
+     * @return the compatibility selectors property
+     */
+    SetProperty<String> getCompatibility();
+
+    /**
      * A URI pointing to a GraalVM reachability metadata repository. This must
      * either be a local file or a remote URI. In case of remote
      * files, only zip or tarballs are supported.

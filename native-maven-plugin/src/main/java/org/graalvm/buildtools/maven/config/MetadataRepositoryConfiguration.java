@@ -57,6 +57,9 @@ public class MetadataRepositoryConfiguration {
     private boolean enabled = true;
 
     @Parameter
+    private List<String> compatibility;
+
+    @Parameter
     private String version;
 
     @Parameter
@@ -74,6 +77,14 @@ public class MetadataRepositoryConfiguration {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public List<String> getCompatibility() {
+        return compatibility;
+    }
+
+    public void setCompatibility(List<String> compatibility) {
+        this.compatibility = compatibility;
     }
 
     public String getVersion() {

@@ -45,11 +45,59 @@ import org.graalvm.buildtools.gradle.NativeImagePlugin
 import org.graalvm.buildtools.gradle.dsl.GraalVMExtension
 import org.graalvm.buildtools.gradle.internal.NativeImageCommandLineProvider
 import org.graalvm.buildtools.model.resources.NativeImageFlags
+import org.graalvm.reachability.CompatibilityConfiguration
 import org.gradle.api.plugins.ApplicationPlugin
 import spock.lang.Issue
 
 // Protects Gradle native-image argument construction for special image modes. §FS-native-invocation.3.
 class NativeImageCommandLineProviderTest extends AbstractPluginTest {
+    def "repository compatibility selection #selectors preserves explicit build arguments"() {
+        given:
+        def project = newProject()
+        project.plugins.apply(ApplicationPlugin)
+        project.plugins.apply(NativeImagePlugin)
+        def options = project.extensions.getByType(GraalVMExtension).binaries.getByName("main")
+        def explicitArg = "--initialize-at-run-time=com.example.UserChoice"
+        def libraryArg = "--initialize-at-build-time=com.example.RepositoryCompatibility"
+        def otherArg = "--initialize-at-run-time=com.other.RepositoryCompatibility"
+        options.buildArgs(explicitArg)
+        options.excludeConfigArgs.set([])
+        options.configurationFileDirectories.setFrom([])
+        options.metadataRepositoryCompatibility.set([
+                "com.example:library": new CompatibilityConfiguration([libraryArg]),
+                "com.other:library"  : new CompatibilityConfiguration([otherArg])
+        ])
+        if (selectors != null) {
+            options.metadataRepositoryCompatibilitySelectors.set(selectors.split(",").toList())
+        }
+
+        when:
+        def args = new NativeImageCommandLineProvider(
+                project.provider { options },
+                project.provider { "main" },
+                project.provider { testDirectory.toString() },
+                project.provider { testDirectory.toString() },
+                project.objects.fileProperty(),
+                project.provider { false },
+                project.provider { 25 },
+                project.provider { false },
+                project.provider { false }
+        ).asArguments()
+
+        then:
+        args.contains(explicitArg)
+        args.contains(libraryArg) == expectLibrary
+        args.contains(otherArg) == expectOther
+        !expectLibrary || args.indexOf(libraryArg) < args.indexOf(explicitArg)
+
+        where:
+        selectors             | expectLibrary | expectOther
+        null                  | true          | true
+        "all"                 | true          | true
+        "none"                | false         | false
+        "com.example:library" | false         | true
+    }
+
     @Issue("https://github.com/graalvm/native-build-tools/issues/668")
     def "does not wrap system property values in quotes"() {
         given:

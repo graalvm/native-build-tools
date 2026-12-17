@@ -46,6 +46,7 @@ import org.graalvm.buildtools.gradle.dsl.NativeResourcesOptions;
 import org.graalvm.buildtools.gradle.dsl.agent.DeprecatedAgentOptions;
 import org.graalvm.buildtools.gradle.tasks.CreateLayerOptions;
 import org.graalvm.buildtools.gradle.tasks.LayerOptions;
+import org.graalvm.reachability.CompatibilityConfiguration;
 import org.gradle.api.Action;
 import org.gradle.api.DomainObjectSet;
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -54,6 +55,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.jvm.toolchain.JavaLauncher;
 
 import java.util.List;
@@ -141,6 +143,16 @@ public class DelegatingCompileOptions implements NativeImageCompileOptions {
     @Override
     public MapProperty<Object, List<String>> getExcludeConfig() {
         return options.getExcludeConfig();
+    }
+
+    @Override
+    public MapProperty<String, CompatibilityConfiguration> getMetadataRepositoryCompatibility() {
+        return options.getMetadataRepositoryCompatibility();
+    }
+
+    @Override
+    public SetProperty<String> getMetadataRepositoryCompatibilitySelectors() {
+        return options.getMetadataRepositoryCompatibilitySelectors();
     }
 
     @Override

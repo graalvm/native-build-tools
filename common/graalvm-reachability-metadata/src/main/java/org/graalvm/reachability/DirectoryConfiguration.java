@@ -49,6 +49,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Collection;
+import java.util.Optional;
 
 public class DirectoryConfiguration {
 
@@ -64,12 +65,20 @@ public class DirectoryConfiguration {
 
     private final boolean override;
 
+    private final CompatibilityConfiguration compatibility;
+
     public DirectoryConfiguration(String groupId, String artifactId, String version, Path directory, boolean override) {
+        this(groupId, artifactId, version, directory, override, null);
+    }
+
+    public DirectoryConfiguration(String groupId, String artifactId, String version, Path directory, boolean override,
+            CompatibilityConfiguration compatibility) {
         this.groupId = groupId;
         this.artifactId = artifactId;
         this.version = version;
         this.directory = directory;
         this.override = override;
+        this.compatibility = compatibility;
     }
 
     public Path getDirectory() {
@@ -90,6 +99,10 @@ public class DirectoryConfiguration {
 
     public String getVersion() {
         return version;
+    }
+
+    public Optional<CompatibilityConfiguration> getCompatibility() {
+        return Optional.ofNullable(compatibility);
     }
 
     public static void copy(Collection<DirectoryConfiguration> configurations, Path destinationDirectory) throws IOException {
