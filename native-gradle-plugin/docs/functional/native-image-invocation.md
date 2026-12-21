@@ -11,6 +11,7 @@ Compile and metadata tasks must find the `native-image` executable by probing, i
 
 When a user explicitly configures `javaLauncher` on a native binary
 (`graalvmNative.binaries.all { javaLauncher.set(…) }`), that launcher is authoritative.
+Groovy DSL assignment (`javaLauncher = …`) MUST be accepted and is equally explicit.
 The plugin must probe its installation path for `bin/native-image`. If the executable is
 missing, the build MUST fail with a diagnostic that names the launcher and its installation
 path. The plugin MUST NOT silently fall back to another launcher,

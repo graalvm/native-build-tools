@@ -328,6 +328,29 @@ class NativeImagePluginTest extends Specification {
         main.javaLauncherExplicit.get()
     }
 
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1071")
+    // §FS-native-invocation.1.1 — Groovy DSL assignment is as explicit as set(…), and assigning null
+    // restores the convention provenance.
+    def "javaLauncher assigned with the Groovy DSL is reported explicit"() {
+        given:
+        project.plugins.apply("java")
+        def extension = project.extensions.getByType(GraalVMExtension)
+        def owners = [extension.binaries.getByName("main"), project.tasks.getByName("metadataCopy")]
+        extension.toolchainDetection.set(true)
+
+        when:
+        owners.each { it.javaLauncher = extension.defaultJavaLauncher }
+
+        then:
+        owners.every { it.javaLauncherExplicit.get() }
+
+        when:
+        owners.each { it.javaLauncher = null }
+
+        then:
+        owners.every { !it.javaLauncherExplicit.get() }
+    }
+
     // §FS-native-invocation.1.1 — an explicit assignment made after querying the convention value
     // is still explicit: provenance tracks the current assignment, not resolution history.
     def "querying the convention launcher then assigning it back is reported explicit"() {

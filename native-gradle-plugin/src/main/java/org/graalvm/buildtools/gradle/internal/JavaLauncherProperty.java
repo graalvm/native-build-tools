@@ -62,7 +62,8 @@ import java.lang.reflect.Proxy;
  * 8.4 to current without referencing {@code org.gradle.api.provider.SupportsConvention}.</p>
  *
  * <p>Provenance is tracked by intercepting the property's mutating methods:
- * {@code set}/{@code value} mark the value <em>explicit</em> while delegating the mutation;
+ * {@code set}/{@code value} and Groovy DSL assignment ({@code javaLauncher = ...}, which arrives as
+ * {@code setFromAnyValue}) mark the value <em>explicit</em> while delegating the mutation;
  * {@code unset} clears it back to <em>not</em> explicit. Installing or removing a {@code convention}
  * never marks the value explicit, and consulting it (reading the value) does not either, so a user
  * re-assigning the same value the convention would supply stays explicit. In particular
@@ -78,6 +79,11 @@ import java.lang.reflect.Proxy;
  * {@code unsetConvention}) return the proxy itself so that subsequent mutations remain intercepted.</p>
  */
 public final class JavaLauncherProperty {
+    /**
+     * Internal Gradle interface that the setters generated for Groovy DSL assignment cast a property to.
+     */
+    private static final String GROOVY_ASSIGNMENT_SUPPORT = "org.gradle.api.internal.provider.support.LazyGroovySupport";
+
     private final Property<JavaLauncher> property;
     private final Provider<Boolean> explicit;
 
@@ -86,7 +92,7 @@ public final class JavaLauncherProperty {
         InvocationHandler handler = (proxy, method, args) ->
                 handle(proxy, method, args, delegate, explicitFlag);
         this.property = (Property<JavaLauncher>) Proxy.newProxyInstance(
-                JavaLauncher.class.getClassLoader(), new Class<?>[]{Property.class}, handler);
+                delegate.getClass().getClassLoader(), proxiedInterfaces(delegate), handler);
         this.explicit = providers.provider(() -> property.isPresent() && explicitFlag[0]);
     }
 
@@ -110,13 +116,29 @@ public final class JavaLauncherProperty {
         return explicit;
     }
 
+    /**
+     * Returns {@link Property} plus the interface needed for Groovy DSL assignment. The remaining internal
+     * interfaces of the delegate must stay hidden: a proxy that is also a {@code ProviderInternal} is
+     * stored in the configuration cache as a provider, which cannot be restored as a {@link Property}.
+     */
+    private static Class<?>[] proxiedInterfaces(Property<JavaLauncher> delegate) {
+        try {
+            Class<?> assignmentSupport = Class.forName(GROOVY_ASSIGNMENT_SUPPORT, false, delegate.getClass().getClassLoader());
+            return new Class<?>[]{Property.class, assignmentSupport};
+        } catch (ClassNotFoundException e) {
+            // Without the interface, Gradle has no generated setter that would cast to it.
+            return new Class<?>[]{Property.class};
+        }
+    }
+
     private static Object handle(Object proxy, Method method, Object[] args,
                                  Property<JavaLauncher> delegate, boolean[] explicitFlag)
             throws Throwable {
         Object[] actualArgs = args != null ? args : new Object[0];
         switch (method.getName()) {
             case "set":
-                // set(value) marks the value explicit; set(null) is the idiomatic unset and clears it.
+            case "setFromAnyValue":
+                // set(value) and Groovy DSL assignment mark the value explicit; null is the idiomatic unset and clears it.
                 // Delegate first so a failed call cannot corrupt the provenance flag, and return the
                 // delegate's (void) result verbatim.
                 Object setResult = invokeDelegated(method, delegate, actualArgs);
