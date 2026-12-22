@@ -522,7 +522,9 @@ graalvmNative {
         fails 'collectReachabilityMetadata'
 
         then: "the error names the archive instead of a temporary directory"
-        errorOutputContains("The configured GraalVM reachability metadata repository at ${archive.toURI()} does not contain a 'schemas' directory")
+        // Gradle resolves aliases of the temporary directory, which macOS and Windows use
+        def archiveUri = archive.toPath().toRealPath().toFile().toURI()
+        errorOutputContains("The configured GraalVM reachability metadata repository at ${archiveUri} does not contain a 'schemas' directory")
 
         when:
         zipRepository(repository, archive, 0)
