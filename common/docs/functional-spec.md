@@ -131,6 +131,30 @@ and [§maven/FS-resources-and-metadata.2](../../native-maven-plugin/docs/functio
 generated build directory that the plugin can pass to Native Image as a configuration file
 directory.
 
+### 5.3 Untested versions
+
+A version that no index entry lists in `tested-versions` and no `default-for` pattern matches
+falls back to the entry marked `latest` when the query allows it. That entry can belong to another
+release line of the library. Its metadata then names classes and members the dependency does not
+have and misses ones it has, so the image builds and fails only at run time.
+
+A version's major line is its leading number: the digits before the first character that is not a
+digit. A version that does not start with a digit has no major line. An index entry covers a major
+line when its `metadata-version` or one of its `tested-versions` is on that line.
+
+#### 5.3.1 Cross-line warning
+
+When the fallback selects, for a module queried directly, an entry that covers no version on the
+dependency's major line although some of its versions have a major line, the repository must
+report a warning that names the dependency version and the selected metadata version, and says how
+to pin another one. Product plugins must log it at their warning level, whatever level they use
+for other repository messages, so the likely cause of a run-time failure is visible in normal build
+output, as [§root/GOAL-concise-actionable-output](../../docs/spec/goals.md#goal-concise-actionable-output-build-output-is-concise-actionable-and-token-efficient) requires. A repository reports each selection once.
+
+A selection made for a required module that is absent from the query ([§FS-common-libraries.5.1](functional-spec.md#51-repository-lookup)) never
+warns: it uses the requiring module's version, which says nothing about the required module's
+release line.
+
 ## 6. Missing metadata reporting
 
 Missing metadata reporting must identify libraries where users are likely to need additional

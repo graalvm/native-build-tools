@@ -171,10 +171,20 @@ public abstract class AbstractNativeMojo extends AbstractSkippableMojo {
             metadataRepository = new FileSystemRepository(repoPath, new FileSystemRepository.Logger() {
                 @Override
                 public void log(String groupId, String artifactId, String version, Supplier<String> message) {
-                    logger.info(String.format("[graalvm reachability metadata repository for %s:%s:%s]: %s", groupId, artifactId, version, message.get()));
+                    logger.info(repositoryMessage(groupId, artifactId, version, message));
+                }
+
+                @Override
+                public void warn(String groupId, String artifactId, String version, Supplier<String> message) {
+                    // Cross-line selections stand out from routine repository messages. §FS-resources-and-metadata.2.
+                    logger.warn(repositoryMessage(groupId, artifactId, version, message));
                 }
             });
         }
+    }
+
+    private static String repositoryMessage(String groupId, String artifactId, String version, Supplier<String> message) {
+        return String.format("[graalvm reachability metadata repository for %s:%s:%s]: %s", groupId, artifactId, version, message.get());
     }
 
     private void logSelectedMetadataRepository() {

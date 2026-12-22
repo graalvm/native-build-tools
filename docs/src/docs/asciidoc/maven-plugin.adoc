@@ -1074,6 +1074,10 @@ This can be done by configuring that particular dependency:
 include::../../../../samples/native-config-integration/pom.xml[tag=metadata-exclude]
 ----
 
+When the repository has no metadata for the version of a library that you use, the plugin uses the metadata marked as latest for that library.
+If none of the versions that metadata was tested with shares your version's major version, the plugin logs a warning, because the native image may then fail at run time.
+You can pin other metadata as described next.
+
 Lastly, it is possible for you to override the _metadata version_ of a particular module.
 This may be interesting if there is no specific metadata available for the particular version of the library that you use, but that you know that a version works:
 

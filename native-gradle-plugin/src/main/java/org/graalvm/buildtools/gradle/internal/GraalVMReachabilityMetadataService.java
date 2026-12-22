@@ -184,6 +184,12 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
                 public void log(String groupId, String artifactId, String version, Supplier<String> message) {
                     LOGGER.log(logLevel, "[graalvm reachability metadata repository for {}:{}:{}]: {}", groupId, artifactId, version, message.get());
                 }
+
+                @Override
+                public void warn(String groupId, String artifactId, String version, Supplier<String> message) {
+                    // Cross-line selections stay visible although repository messages default to debug. §FS-resources-and-metadata.3.
+                    LOGGER.warn("[graalvm reachability metadata repository for {}:{}:{}]: {}", groupId, artifactId, version, message.get());
+                }
             });
         } else {
             throw new IllegalArgumentException("GraalVM reachability metadata repository URI must point to a directory");

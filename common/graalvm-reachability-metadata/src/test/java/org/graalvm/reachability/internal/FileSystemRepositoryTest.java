@@ -48,10 +48,13 @@ import org.junit.jupiter.api.Test;
 import java.io.File;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,6 +65,7 @@ class FileSystemRepositoryTest {
     private FileSystemRepository repository;
     private Path repoPath;
     private Result result;
+    private RecordingLogger logger;
 
     @Test
     void testRepo1() {
@@ -220,6 +224,89 @@ class FileSystemRepositoryTest {
         assertTrue(repository.isCoveredByRepository(q -> q.forArtifacts("com.aggregate:empty:1.0")));
     }
 
+    // Protects the warning for metadata from another release line. §FS-common-libraries.5.3.1.
+    @Test
+    void crossLineFallbackWarnsOncePerSelection() {
+        withRepo("repo-lines");
+
+        lookup(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:lines:3.0");
+        });
+        result.hasSinglePath("org/lines/2.0.0.Alpha1");
+        assertTrue(repository.isCoveredByRepository(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:lines:3.0");
+        }));
+
+        assertEquals(List.of("org:lines:3.0: Using metadata 2.0.0.Alpha1, which is not tested with any 3.x version,"
+                + " so the native image may fail at run time. To use other metadata, override the metadata version of"
+                + " this module in the metadata repository configuration."), logger.warnings);
+    }
+
+    @Test
+    void fallbackOnTheSameLineDoesNotWarn() {
+        withRepo("repo-lines");
+
+        lookup(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:lines:2.0.0.Final");
+        });
+
+        result.hasSinglePath("org/lines/2.0.0.Alpha1");
+        assertEquals(List.of(), logger.warnings);
+    }
+
+    @Test
+    void exactAndForcedSelectionsDoNotWarn() {
+        withRepo("repo-lines");
+
+        lookup(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:lines:1.1");
+        });
+        result.hasSinglePath("org/lines/1.0");
+
+        lookup(q -> q.forArtifact(artifact -> {
+            artifact.gav("org:lines:9.0");
+            artifact.forceConfigVersion("2.0.0.Alpha1");
+        }));
+        result.hasSinglePath("org/lines/2.0.0.Alpha1");
+
+        assertEquals(List.of(), logger.warnings);
+    }
+
+    @Test
+    void requiredSelectionWithTheRequesterVersionDoesNotWarn() {
+        withRepo("repo-lines");
+
+        lookup(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:app:1.5");
+        });
+
+        result.hasConfigurations(Map.of(
+                "org:app:1.5", "org/app/app",
+                "org:lines:1.5", "org/lines/2.0.0.Alpha1"
+        ));
+        assertEquals(List.of(), logger.warnings);
+    }
+
+    @Test
+    void loggerWithoutWarnReceivesWarningsAsMessages() {
+        List<String> messages = new ArrayList<>();
+        FileSystemRepository.Logger plain = new FileSystemRepository.Logger() {
+            @Override
+            public void log(String groupId, String artifactId, String version, Supplier<String> message) {
+                messages.add(message.get());
+            }
+        };
+
+        plain.warn("org", "lines", "1.2", () -> "warning");
+
+        assertEquals(List.of("warning"), messages);
+    }
+
     private void lookup(Consumer<? super Query> builder) {
         result = new Result(repository.findConfigurationsFor(builder), repoPath);
     }
@@ -231,9 +318,19 @@ class FileSystemRepositoryTest {
     private void withRepo(String id) {
         try {
             repoPath = new File(FileSystemRepositoryTest.class.getResource("/repos/" + id).toURI()).toPath();
-            repository = new FileSystemRepository(repoPath);
+            logger = new RecordingLogger();
+            repository = new FileSystemRepository(repoPath, logger);
         } catch (URISyntaxException e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    private static final class RecordingLogger implements FileSystemRepository.Logger {
+        private final List<String> warnings = new ArrayList<>();
+
+        @Override
+        public void warn(String groupId, String artifactId, String version, Supplier<String> message) {
+            warnings.add(groupId + ":" + artifactId + ":" + version + ": " + message.get());
         }
     }
 

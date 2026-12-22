@@ -1,0 +1,12 @@
+[
+  {
+    "grund": "§FS-common-libraries.5.3.1",
+    "tested-versions": [
+      "1.5"
+    ],
+    "metadata-version": "app",
+    "requires": [
+      "org:lines"
+    ]
+  }
+]
