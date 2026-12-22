@@ -117,20 +117,30 @@ public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToC
     }
 
     @Override
+    public Optional<FallbackConfiguration> findFallbackConfigurationFor(String groupId, String artifactId, String version) {
+        return findArtifact(artifact -> artifact.isDefaultFor(version))
+                .or(() -> findArtifact(Artifact::isLatest))
+                .map(artifact -> new FallbackConfiguration(toConfiguration(groupId, artifactId, version, artifact),
+                        artifact.getDirectory(), artifact.uncoveredMajorLine(version).orElse(null)));
+    }
+
+    @Override
     public boolean isNotForNativeImage(String groupId, String artifactId, String version) {
         return artifacts.stream().anyMatch(artifact -> artifact.isNotForNativeImage(version));
     }
 
     private Optional<DirectoryConfiguration> findConfigurationFor(String groupId, String artifactId, String version,
             Predicate<? super Artifact> predicate) {
-        if (artifacts.isEmpty()) {
-            return Optional.empty();
-        }
-        return artifacts.stream()
-                .filter(predicate)
-                .findFirst()
-                .map(artifact -> new DirectoryConfiguration(groupId, artifactId, version,
-                        moduleRoot.resolve(artifact.getDirectory()), artifact.isOverride()));
+        return findArtifact(predicate).map(artifact -> toConfiguration(groupId, artifactId, version, artifact));
+    }
+
+    private Optional<Artifact> findArtifact(Predicate<? super Artifact> predicate) {
+        return artifacts.stream().filter(predicate).findFirst();
+    }
+
+    private DirectoryConfiguration toConfiguration(String groupId, String artifactId, String version, Artifact artifact) {
+        return new DirectoryConfiguration(groupId, artifactId, version, moduleRoot.resolve(artifact.getDirectory()),
+                artifact.isOverride());
     }
 
     private Artifact fromJson(JSONObject json) {

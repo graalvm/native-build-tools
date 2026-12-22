@@ -187,6 +187,26 @@ graalvmNative {
         outputContains "[graalvm reachability metadata repository for org.graalvm.internal:library-with-reflection:1.5]: Configuration is forced to version 2"
     }
 
+    // Metadata from another major line warns at Gradle's default log level. §FS-resources-and-metadata.3.
+    def "warns when the latest metadata comes from another major version line"() {
+        given:
+        withSample("native-config-integration")
+        moveRepositoryMetadataToMajorLine2()
+
+        when:
+        run 'collectReachabilityMetadata'
+
+        then:
+        tasks {
+            succeeded ':collectReachabilityMetadata'
+        }
+
+        and:
+        outputContains "[graalvm reachability metadata repository for org.graalvm.internal:library-with-reflection:1.5]: " +
+                "Using metadata 2, which is not tested with any 1.x version, so the native image may fail at run time."
+        outputDoesNotContain "Configuration directory not found. Trying latest version."
+    }
+
     // Multi-project metadata collection must honor each project's configured repository URI. §FS-resources-and-metadata.3.
     def "subprojects can use different metadata repositories"() {
         given:
@@ -243,6 +263,18 @@ project(':second') {
         and: "each project copies metadata from its own configured repository"
         metadataOutput("first").text.contains("org.graalvm.internal.reflect.FirstProjectMessage")
         metadataOutput("second").text.contains("org.graalvm.internal.reflect.SecondProjectMessage")
+    }
+
+    private void moveRepositoryMetadataToMajorLine2() {
+        def library = file("config-directory/org.graalvm.internal/library-with-reflection")
+        assert new File(library, "1").renameTo(new File(library, "2"))
+        new File(library, "index.json").text = '''[
+  {
+    "tested-versions": ["2.0"],
+    "metadata-version": "2",
+    "latest": true
+  }
+]'''
     }
 
     private static File metadataConfig(Path repository) {

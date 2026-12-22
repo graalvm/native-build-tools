@@ -75,6 +75,16 @@ public interface VersionToConfigDirectoryIndex {
     Optional<DirectoryConfiguration> findLatestConfigurationFor(String groupId, String artifactId, String version);
 
     /**
+     * Selects the configuration for a version that no entry lists or matches, and reports whether it
+     * comes from another release line. §FS-common-libraries.5.3.
+     * @param groupId the group ID of the artifact
+     * @param artifactId the artifact ID of the artifact
+     * @param version the version of the artifact
+     * @return the selected configuration, or empty if no configuration directory is available
+     */
+    Optional<FallbackConfiguration> findFallbackConfigurationFor(String groupId, String artifactId, String version);
+
+    /**
      * Returns whether the artifact is marked as not applicable to native-image.
      *
      * @param groupId the group ID of the artifact

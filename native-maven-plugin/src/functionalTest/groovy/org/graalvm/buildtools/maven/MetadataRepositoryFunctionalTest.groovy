@@ -210,6 +210,32 @@ class MetadataRepositoryFunctionalTest extends AbstractGraalVMMavenFunctionalTes
 ]''')
     }
 
+    // Metadata from another major line is reported as a Maven warning. §FS-resources-and-metadata.2.
+    void "it warns when the latest metadata comes from another major version line"() {
+        given:
+        withSample("native-config-integration")
+        def library = file("config-directory/org.graalvm.internal/library-with-reflection")
+        assert new File(library, "1").renameTo(new File(library, "2"))
+        new File(library, "index.json").text = '''[
+  {
+    "tested-versions": ["2.0"],
+    "metadata-version": "2",
+    "latest": true
+  }
+]'''
+
+        when:
+        mvn '-PaddMetadataHints', '-DskipTests', 'package'
+
+        then:
+        buildSucceeded
+
+        and:
+        outputContains "WARN org.graalvm.buildtools.maven.AddReachabilityMetadataMojo - " +
+                "[graalvm reachability metadata repository for org.graalvm.internal:library-with-reflection:1.5]: " +
+                "Using metadata 2, which is not tested with any 1.x version, so the native image may fail at run time."
+    }
+
     // Plugin-level skip prevents add-reachability-metadata side effects. §FS-config-model.6, §E2E-functional-tests.3.2.
     void "plugin-level skip prevents reachability metadata download and copy"() {
         given:

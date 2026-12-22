@@ -140,6 +140,44 @@ class SingleModuleJsonVersionToConfigDirectoryIndexTest {
         assertEquals(repoPath.resolve("2.0"), latest.get().getDirectory());
     }
 
+    // Protects release-line detection of the untested-version fallback. §FS-common-libraries.5.3.1.
+    @Test
+    void fallbackReportsTheMajorLineItDoesNotCover() throws URISyntaxException {
+        withIndex("artifact-lines/com.foo/lines");
+
+        FallbackConfiguration fallback = index.findFallbackConfigurationFor("com.foo", "lines", "3.0").orElseThrow();
+        assertEquals(repoPath.resolve("2.0.0.Alpha1"), fallback.getConfiguration().getDirectory());
+        assertEquals("3.0", fallback.getConfiguration().getVersion());
+        assertTrue(fallback.getConfiguration().isOverride());
+        assertEquals("2.0.0.Alpha1", fallback.getMetadataVersion());
+        assertEquals(Optional.of("3"), fallback.getUncoveredMajorLine());
+
+        fallback = index.findFallbackConfigurationFor("com.foo", "lines", "2.1.0.Final").orElseThrow();
+        assertEquals(repoPath.resolve("2.0.0.Alpha1"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
+
+        fallback = index.findFallbackConfigurationFor("com.foo", "lines", "r10").orElseThrow();
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
+
+        withIndex("artifact-lines/com.foo/named");
+        fallback = index.findFallbackConfigurationFor("com.foo", "named", "1.0").orElseThrow();
+        assertEquals(repoPath.resolve("stable"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
+    }
+
+    @Test
+    void fallbackPrefersDefaultForOverLatest() throws URISyntaxException {
+        withIndex("artifact-2/com.foo/bar");
+
+        FallbackConfiguration fallback = index.findFallbackConfigurationFor("com.foo", "bar", "1.7").orElseThrow();
+        assertEquals(repoPath.resolve("1.0"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
+
+        fallback = index.findFallbackConfigurationFor("com.foo", "bar", "3.0").orElseThrow();
+        assertEquals(repoPath.resolve("2.0"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.of("3"), fallback.getUncoveredMajorLine());
+    }
+
     @Test
     void checkNotForNativeImageIndex() throws URISyntaxException {
         withIndex("artifact-not-for-native-image/com.foo/native-only");

@@ -44,6 +44,7 @@ import org.graalvm.buildtools.utils.SchemaValidationUtils;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.GraalVMReachabilityMetadataRepository;
 import org.graalvm.reachability.Query;
+import org.graalvm.reachability.internal.index.artifacts.FallbackConfiguration;
 import org.graalvm.reachability.internal.index.artifacts.SingleModuleJsonVersionToConfigDirectoryIndex;
 import org.graalvm.reachability.internal.index.artifacts.VersionToConfigDirectoryIndex;
 import org.graalvm.reachability.internal.index.modules.FileSystemModuleToConfigDirectoryIndex;
@@ -70,6 +71,7 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
     private final Logger logger;
     private final Map<Path, VersionToConfigDirectoryIndex> artifactIndexes;
     private final Path rootDirectory;
+    private final Set<String> reportedCrossLineSelections = ConcurrentHashMap.newKeySet();
 
     public FileSystemRepository(Path rootDirectory) {
         this(rootDirectory, new Logger() {});
@@ -115,7 +117,7 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
                     continue;
                 }
                 Optional<String> forcedConfig = direct ? artifactQuery.getForcedConfig() : Optional.empty();
-                selectConfiguration(candidate, artifactQuery.getVersion(), artifactQuery.isUseLatestVersion(), forcedConfig)
+                selectConfiguration(candidate, artifactQuery.getVersion(), artifactQuery.isUseLatestVersion(), forcedConfig, direct)
                         .ifPresent(configuration -> configurations.putIfAbsent(configurationKey(configuration), configuration));
             }
         }
@@ -137,7 +139,7 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
                     continue;
                 }
                 Optional<String> forcedConfig = direct ? artifactQuery.getForcedConfig() : Optional.empty();
-                if (isCovered(candidate, artifactQuery.getVersion(), artifactQuery.isUseLatestVersion(), forcedConfig)) {
+                if (isCovered(candidate, artifactQuery.getVersion(), artifactQuery.isUseLatestVersion(), forcedConfig, direct)) {
                     return true;
                 }
             }
@@ -146,7 +148,7 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
     }
 
     private Optional<DirectoryConfiguration> selectConfiguration(ModuleConfigurationDirectory candidate,
-            String version, boolean useLatestVersion, Optional<String> forcedConfig) {
+            String version, boolean useLatestVersion, Optional<String> forcedConfig, boolean direct) {
         String groupId = candidate.getGroupId();
         String artifactId = candidate.getArtifactId();
         VersionToConfigDirectoryIndex index = artifactIndexes.computeIfAbsent(candidate.getDirectory(),
@@ -160,7 +162,8 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
             configuration = index.findConfiguration(groupId, artifactId, version);
             if (!configuration.isPresent() && useLatestVersion) {
                 logger.log(groupId, artifactId, version, "Configuration directory not found. Trying latest version.");
-                configuration = index.findLatestConfigurationFor(groupId, artifactId, version);
+                configuration = direct ? selectFallback(index, groupId, artifactId, version)
+                        : index.findLatestConfigurationFor(groupId, artifactId, version);
                 if (!configuration.isPresent()) {
                     logger.log(groupId, artifactId, version, "Latest version not found!");
                 }
@@ -173,9 +176,24 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
         return configuration;
     }
 
+    /** Selects the fallback for a directly queried module and warns when it crosses a release line. §FS-common-libraries.5.3.1. */
+    private Optional<DirectoryConfiguration> selectFallback(VersionToConfigDirectoryIndex index, String groupId,
+            String artifactId, String version) {
+        Optional<FallbackConfiguration> fallback = index.findFallbackConfigurationFor(groupId, artifactId, version);
+        fallback.ifPresent(selection -> selection.getUncoveredMajorLine().ifPresent(majorLine -> {
+            String key = moduleKey(groupId, artifactId) + ':' + version + ':' + selection.getMetadataVersion();
+            if (reportedCrossLineSelections.add(key)) {
+                logger.warn(groupId, artifactId, version, () -> "Using metadata " + selection.getMetadataVersion()
+                        + ", which is not tested with any " + majorLine + ".x version, so the native image may fail at run time."
+                        + " To use other metadata, override the metadata version of this module in the metadata repository configuration.");
+            }
+        }));
+        return fallback.map(FallbackConfiguration::getConfiguration);
+    }
+
     private boolean isCovered(ModuleConfigurationDirectory candidate, String version, boolean useLatestVersion,
-            Optional<String> forcedConfig) {
-        Optional<DirectoryConfiguration> configuration = selectConfiguration(candidate, version, useLatestVersion, forcedConfig);
+            Optional<String> forcedConfig, boolean direct) {
+        Optional<DirectoryConfiguration> configuration = selectConfiguration(candidate, version, useLatestVersion, forcedConfig, direct);
         if (configuration.isPresent()) {
             return true;
         }
@@ -222,6 +240,19 @@ public class FileSystemRepository implements GraalVMReachabilityMetadataReposito
 
         default void log(String groupId, String artifactId, String version, Supplier<String> message) {
 
+        }
+
+        /**
+         * Reports a selection that is likely to fail at run time. Plugins log it at their warning level.
+         * §FS-common-libraries.5.3.1.
+         *
+         * @param groupId the group ID of the artifact
+         * @param artifactId the artifact ID of the artifact
+         * @param version the version of the artifact
+         * @param message the warning
+         */
+        default void warn(String groupId, String artifactId, String version, Supplier<String> message) {
+            log(groupId, artifactId, version, message);
         }
     }
 }

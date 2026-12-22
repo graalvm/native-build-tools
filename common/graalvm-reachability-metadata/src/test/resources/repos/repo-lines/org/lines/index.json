@@ -1,0 +1,13 @@
+[
+  {
+    "grund": "§FS-common-libraries.5.3.1",
+    "tested-versions": ["1.0", "1.1"],
+    "metadata-version": "1.0"
+  },
+  {
+    "grund": "§FS-common-libraries.5.3.1",
+    "tested-versions": ["2.0.0.Alpha1"],
+    "metadata-version": "2.0.0.Alpha1",
+    "latest": true
+  }
+]
