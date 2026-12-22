@@ -41,33 +41,109 @@
 package org.graalvm.reachability.internal.index.artifacts;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads the release line of a version string. §FS-common-libraries.5.3.
+ * Reads release lines and order from version strings. §FS-common-libraries.5.3.
  */
 final class VersionLines {
-    private static final Pattern LEADING_NUMBER = Pattern.compile("\\d+");
+    private static final Pattern LEADING_NUMBERS = Pattern.compile("\\d+(?:\\.\\d+)*");
 
     private VersionLines() {
     }
 
     /**
-     * Returns the major line of a version: its leading number without leading zeros.
+     * Returns the dot-separated numbers at the start of a version, such as 4, 2, 21 for 4.2.21.Final.
+     *
+     * @param version the version string
+     * @return the leading numbers, or an empty list if the version does not start with a digit
+     */
+    static List<BigInteger> leadingNumbers(String version) {
+        List<BigInteger> numbers = new ArrayList<>();
+        if (version == null) {
+            return numbers;
+        }
+        Matcher matcher = LEADING_NUMBERS.matcher(version);
+        if (matcher.lookingAt()) {
+            for (String number : matcher.group().split("\\.")) {
+                numbers.add(new BigInteger(number));
+            }
+        }
+        return numbers;
+    }
+
+    /**
+     * Returns the major line of a version: its first leading number.
      *
      * @param version the version string
      * @return the major line, or empty if the version does not start with a digit
      */
     static Optional<String> major(String version) {
-        if (version == null) {
+        return line(version, 1);
+    }
+
+    /**
+     * Returns the minor line of a version: its first two leading numbers.
+     *
+     * @param version the version string
+     * @return the minor line, or empty if the version does not start with two numbers
+     */
+    static Optional<String> minor(String version) {
+        return line(version, 2);
+    }
+
+    /**
+     * Returns whether a candidate version is closer to the requested one than the current choice:
+     * the highest version not above the requested one wins, otherwise the lowest above it. Ties keep
+     * the current choice.
+     *
+     * @param candidate the leading numbers of the candidate version
+     * @param current the leading numbers of the current choice
+     * @param requested the leading numbers of the requested version
+     * @return true if the candidate should replace the current choice
+     */
+    static boolean isCloser(List<BigInteger> candidate, List<BigInteger> current, List<BigInteger> requested) {
+        boolean candidateNotAbove = compare(candidate, requested) <= 0;
+        boolean currentNotAbove = compare(current, requested) <= 0;
+        if (candidateNotAbove != currentNotAbove) {
+            return candidateNotAbove;
+        }
+        int order = compare(candidate, current);
+        return candidateNotAbove ? order > 0 : order < 0;
+    }
+
+    /**
+     * Orders versions by their leading numbers, one by one, with a missing number counting as zero.
+     *
+     * @param left the leading numbers of the first version
+     * @param right the leading numbers of the second version
+     * @return a negative number, zero, or a positive number as left is lower, equal, or higher
+     */
+    static int compare(List<BigInteger> left, List<BigInteger> right) {
+        for (int i = 0; i < Math.max(left.size(), right.size()); i++) {
+            BigInteger leftNumber = i < left.size() ? left.get(i) : BigInteger.ZERO;
+            BigInteger rightNumber = i < right.size() ? right.get(i) : BigInteger.ZERO;
+            int order = leftNumber.compareTo(rightNumber);
+            if (order != 0) {
+                return order;
+            }
+        }
+        return 0;
+    }
+
+    private static Optional<String> line(String version, int length) {
+        List<BigInteger> numbers = leadingNumbers(version);
+        if (numbers.size() < length) {
             return Optional.empty();
         }
-        Matcher matcher = LEADING_NUMBER.matcher(version);
-        if (!matcher.lookingAt()) {
-            return Optional.empty();
+        StringBuilder line = new StringBuilder(numbers.get(0).toString());
+        for (int i = 1; i < length; i++) {
+            line.append('.').append(numbers.get(i));
         }
-        return Optional.of(new BigInteger(matcher.group()).toString());
+        return Optional.of(line.toString());
     }
 }

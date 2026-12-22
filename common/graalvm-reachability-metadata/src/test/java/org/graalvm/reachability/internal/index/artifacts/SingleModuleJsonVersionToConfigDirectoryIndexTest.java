@@ -165,6 +165,41 @@ class SingleModuleJsonVersionToConfigDirectoryIndexTest {
         assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
     }
 
+    // Protects same-line selection before a cross-line latest fallback. §FS-common-libraries.5.3.2.
+    @Test
+    void fallbackStaysOnTheMinorLineThenTheMajorLine() throws URISyntaxException {
+        withIndex("artifact-lines/com.foo/multi");
+
+        assertFallback("4.2.7", "4.2.0");
+        assertTrue(index.findFallbackConfigurationFor("com.foo", "multi", "4.2.7").orElseThrow().getConfiguration().isOverride());
+        assertFallback("4.2.12.Final", "4.2.10");
+        assertFallback("4.2.1", "4.2.0");
+        assertFallback("4.1.9", "4.1.0");
+        assertFallback("4.3.0", "4.2.10");
+        assertFallback("4.0.1", "4.1.0");
+        assertFallback("5.1.0", "5.0.0.Alpha1");
+
+        FallbackConfiguration fallback = index.findFallbackConfigurationFor("com.foo", "multi", "3.0").orElseThrow();
+        assertEquals(repoPath.resolve("5.0.0.Alpha1"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.of("3"), fallback.getUncoveredMajorLine());
+    }
+
+    @Test
+    void fallbackKeepsLatestWhenItCoversTheMajorLine() throws URISyntaxException {
+        withIndex("artifact-lines/com.foo/same-major");
+
+        FallbackConfiguration fallback = index.findFallbackConfigurationFor("com.foo", "same-major", "6.1.9").orElseThrow();
+        assertEquals(repoPath.resolve("6.2.0"), fallback.getConfiguration().getDirectory());
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine());
+    }
+
+    private void assertFallback(String version, String metadataVersion) {
+        FallbackConfiguration fallback = index.findFallbackConfigurationFor("com.foo", "multi", version).orElseThrow();
+        assertEquals(repoPath.resolve(metadataVersion), fallback.getConfiguration().getDirectory(), version);
+        assertEquals(version, fallback.getConfiguration().getVersion());
+        assertEquals(Optional.empty(), fallback.getUncoveredMajorLine(), version);
+    }
+
     @Test
     void fallbackPrefersDefaultForOverLatest() throws URISyntaxException {
         withIndex("artifact-2/com.foo/bar");

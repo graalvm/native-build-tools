@@ -930,7 +930,8 @@ include::../snippets/gradle/kotlin/build.gradle.kts[tags=exclude-module-from-met
 ----
 
 When the repository has no metadata for the version of a library that you use, the plugin uses the metadata marked as latest for that library.
-If none of the versions that metadata was tested with shares your version's major version, the plugin logs a warning, because the native image may then fail at run time.
+If that metadata was not tested with any version that shares your version's major version, the plugin instead uses the metadata tested with the closest version on your minor version line (for example 4.2), or failing that on your major version line.
+If no metadata was tested on your major version line, the plugin keeps the latest metadata and logs a warning, because the native image may then fail at run time.
 You can pin other metadata as described next.
 
 Lastly, it is possible for you to override the _metadata version_ of a particular module.

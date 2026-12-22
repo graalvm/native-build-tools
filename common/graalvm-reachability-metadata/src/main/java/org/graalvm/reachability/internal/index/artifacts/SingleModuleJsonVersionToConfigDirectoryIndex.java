@@ -46,6 +46,7 @@ import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.internal.UncheckedIOException;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToConfigDirectoryIndex {
@@ -119,9 +121,46 @@ public class SingleModuleJsonVersionToConfigDirectoryIndex implements VersionToC
     @Override
     public Optional<FallbackConfiguration> findFallbackConfigurationFor(String groupId, String artifactId, String version) {
         return findArtifact(artifact -> artifact.isDefaultFor(version))
-                .or(() -> findArtifact(Artifact::isLatest))
+                .or(() -> findArtifact(Artifact::isLatest).map(latest -> sameLineOrLatest(latest, version)))
                 .map(artifact -> new FallbackConfiguration(toConfiguration(groupId, artifactId, version, artifact),
                         artifact.getDirectory(), artifact.uncoveredMajorLine(version).orElse(null)));
+    }
+
+    /** Keeps latest unless it crosses the version's major line. §FS-common-libraries.5.3.2. */
+    private Artifact sameLineOrLatest(Artifact latest, String version) {
+        if (latest.uncoveredMajorLine(version).isEmpty()) {
+            return latest;
+        }
+        return closestTested(version, VersionLines::minor)
+                .or(() -> closestTested(version, VersionLines::major))
+                .orElse(latest);
+    }
+
+    /** Returns the entry that lists the tested version closest to the version on the same line. §FS-common-libraries.5.3.2. */
+    private Optional<Artifact> closestTested(String version, Function<String, Optional<String>> line) {
+        Optional<String> requestedLine = line.apply(version);
+        if (requestedLine.isEmpty()) {
+            return Optional.empty();
+        }
+        List<BigInteger> requested = VersionLines.leadingNumbers(version);
+        Artifact closest = null;
+        List<BigInteger> closestNumbers = null;
+        for (Artifact artifact : artifacts) {
+            if (artifact.getDirectory() == null) {
+                continue;
+            }
+            for (String tested : artifact.getVersions()) {
+                if (!line.apply(tested).equals(requestedLine)) {
+                    continue;
+                }
+                List<BigInteger> numbers = VersionLines.leadingNumbers(tested);
+                if (closest == null || VersionLines.isCloser(numbers, closestNumbers, requested)) {
+                    closest = artifact;
+                    closestNumbers = numbers;
+                }
+            }
+        }
+        return Optional.ofNullable(closest);
     }
 
     @Override
