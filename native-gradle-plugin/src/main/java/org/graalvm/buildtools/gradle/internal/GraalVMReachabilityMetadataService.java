@@ -42,6 +42,7 @@ package org.graalvm.buildtools.gradle.internal;
 
 import org.graalvm.buildtools.utils.ExponentialBackoff;
 import org.graalvm.buildtools.utils.FileUtils;
+import org.graalvm.buildtools.utils.SchemaValidationUtils;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.GraalVMReachabilityMetadataRepository;
 import org.graalvm.reachability.Query;
@@ -54,6 +55,7 @@ import org.gradle.api.logging.LogLevel;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Property;
+import org.gradle.api.resources.ReadableResource;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
 
@@ -79,6 +81,7 @@ import java.util.function.Supplier;
 
 public abstract class GraalVMReachabilityMetadataService implements BuildService<GraalVMReachabilityMetadataService.Params>, GraalVMReachabilityMetadataRepository {
     private static final Logger LOGGER = Logging.getLogger(GraalVMReachabilityMetadataService.class);
+    private static final int TAR_END_MARKER_SIZE = 2 * 512;
 
     private final GraalVMReachabilityMetadataRepository repository;
 
@@ -120,7 +123,7 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
         if (uri.getScheme().equals("file")) {
             File localFile = new File(uri);
             if (FileSystemRepository.isSupportedArchiveFormat(path)) {
-                return newRepositoryFromCache(cacheKey, stagingDir -> extract(localFile, stagingDir.resolve("repository")), logLevel);
+                return newRepositoryFromCache(uri, cacheKey, stagingDir -> extract(localFile, stagingDir.resolve("repository")), logLevel);
             }
             return newRepositoryFromDirectory(localFile.toPath(), logLevel);
         }
@@ -130,7 +133,7 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
                 .withMaxRetries(getParameters().getBackoffMaxRetries().get())
                 .withInitialWaitPeriod(Duration.ofMillis(getParameters().getInitialBackoffMillis().get()));
             // The archive isn't cached: one which can't be extracted has to be downloaded again. §FS-resources-and-metadata.3.
-            return newRepositoryFromCache(cacheKey, stagingDir -> backoff.supply(() -> {
+            return newRepositoryFromCache(uri, cacheKey, stagingDir -> backoff.supply(() -> {
                 Path attemptDir = Files.createTempDirectory(stagingDir, "attempt-");
                 Path archive = attemptDir.resolve("archive" + format);
                 download(uri, archive);
@@ -140,14 +143,22 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
         throw new UnsupportedOperationException("Remote URI must point to a zip, a tar.gz or tar.bz2 file");
     }
 
-    private FileSystemRepository newRepositoryFromCache(String cacheKey, AtomicCacheEntry.Producer producer, LogLevel logLevel) {
+    private FileSystemRepository newRepositoryFromCache(URI uri, String cacheKey, AtomicCacheEntry.Producer producer, LogLevel logLevel) {
         Path entry = getParameters().getCacheDir().dir(cacheKey).get().getAsFile().toPath().resolve("repository");
-        Path repositoryDir = AtomicCacheEntry.getOrCreate(entry, producer, dir -> getFileOperations().delete(spec -> spec.delete(dir)));
+        Path repositoryDir = AtomicCacheEntry.getOrCreate(entry, stagingDir -> {
+            Path produced = producer.produce(stagingDir);
+            // A rejected repository must not be cached: its archive may be fixed later. §FS-resources-and-metadata.3.
+            SchemaValidationUtils.validateSchemas(produced, uri.toString());
+            return produced;
+        }, dir -> getFileOperations().delete(spec -> spec.delete(dir)));
         return newRepositoryFromDirectory(repositoryDir, logLevel);
     }
 
     private Path extract(File archive, Path target) throws IOException {
         LOGGER.info("Extracting {} to {}", archive, target);
+        if (!archive.getName().endsWith(".zip")) {
+            checkTarIsComplete(archive);
+        }
         Files.createDirectory(target);
         getFileOperations().copy(spec -> {
             if (archive.getName().endsWith(".zip")) {
@@ -160,6 +171,29 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
             spec.into(target);
         });
         return target;
+    }
+
+    /**
+     * Extracting a TAR archive which ends between two of its files doesn't fail, but misses the remaining files.
+     * Complete archives end with at least two blocks of zeros. §FS-resources-and-metadata.3.
+     */
+    private void checkTarIsComplete(File archive) throws IOException {
+        ReadableResource tar = archive.getName().endsWith(".tar.gz")
+            ? getArchiveOperations().gzip(archive)
+            : getArchiveOperations().bzip2(archive);
+        long trailingZeros = 0;
+        try (InputStream inputStream = tar.read()) {
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = inputStream.read(buffer)) != -1) {
+                for (int i = 0; i < length; i++) {
+                    trailingZeros = buffer[i] == 0 ? trailingZeros + 1 : 0;
+                }
+            }
+        }
+        if (trailingZeros < TAR_END_MARKER_SIZE) {
+            throw new IOException("Incomplete archive " + archive + ": the end of the TAR archive is missing");
+        }
     }
 
     private static void download(URI uri, Path target) throws IOException {

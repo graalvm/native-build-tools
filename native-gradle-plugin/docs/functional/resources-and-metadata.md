@@ -37,7 +37,9 @@ This keeps important integration state visible without flooding build logs, as r
 Downloaded and extracted repositories are cached in the Gradle user home, where parallel projects
 and concurrent builds share them. A cached repository must only become visible once it is complete:
 no project may read a repository which another one is still setting up, and an interrupted or
-truncated setup must be repeated by the next build instead of being reused.
+truncated setup must be repeated by the next build instead of being reused. The same applies to an
+archive which is incomplete or doesn't contain a supported repository: it is reported, and used as
+soon as it is replaced by a valid one.
 
 ## 4. Missing metadata reports
 
