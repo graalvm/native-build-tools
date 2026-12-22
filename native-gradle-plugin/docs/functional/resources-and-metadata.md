@@ -34,6 +34,13 @@ or, when a version is not known for a local path or arbitrary URL, the selected 
 This keeps important integration state visible without flooding build logs, as required by
 [§root/GOAL-concise-actionable-output](../../../docs/spec/goals.md#goal-concise-actionable-output-build-output-is-concise-actionable-and-token-efficient).
 
+Downloaded and extracted repositories are cached in the Gradle user home, where parallel projects
+and concurrent builds share them. A cached repository must only become visible once it is complete:
+no project may read a repository which another one is still setting up, and an interrupted or
+truncated setup must be repeated by the next build instead of being reused. The same applies to an
+archive which is incomplete or doesn't contain a supported repository: it is reported, and used as
+soon as it is replaced by a valid one.
+
 ## 4. Missing metadata reports
 
 `listLibrariesMissingMetadata` inspects direct runtime dependencies, compares them with the

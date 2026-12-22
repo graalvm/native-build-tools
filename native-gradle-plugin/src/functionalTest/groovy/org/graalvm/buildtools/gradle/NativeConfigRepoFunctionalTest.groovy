@@ -41,6 +41,7 @@
 
 package org.graalvm.buildtools.gradle
 
+import com.sun.net.httpserver.HttpServer
 import org.graalvm.buildtools.gradle.fixtures.AbstractFunctionalTest
 import org.graalvm.buildtools.gradle.fixtures.FileUtils
 import org.gradle.api.logging.LogLevel
@@ -49,8 +50,13 @@ import spock.lang.Unroll
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class NativeConfigRepoFunctionalTest extends AbstractFunctionalTest {
+    private static final String FILLER_DIRECTORY = "0-filler"
 
     @Unroll
     def "can build a native image using native configuration from a #label"() {
@@ -245,8 +251,344 @@ project(':second') {
         metadataOutput("second").text.contains("org.graalvm.internal.reflect.SecondProjectMessage")
     }
 
+    // Projects sharing a repository must wait for a complete extraction, never read one in progress. §FS-resources-and-metadata.3.
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1067")
+    def "parallel projects can share a metadata repository which is not extracted yet"() {
+        given: "an archive which takes a while to extract and only provides its metadata and schemas at the end"
+        def archive = file("repo.zip")
+        zipRepository(new File("../samples/native-config-integration/config-directory").toPath(), archive, 10_000)
+
+        and: "a project which only starts collecting metadata once another one started extracting that archive"
+        settingsFile << """
+rootProject.name = 'parallel-native-config'
+include 'first', 'second'
+        """
+        Files.createDirectories(path("first"))
+        Files.createDirectories(path("second"))
+        buildFile << """
+import org.graalvm.buildtools.utils.FileUtils
+
+plugins {
+    id 'org.graalvm.buildtools.native' apply false
+}
+
+def archive = file("repo.zip")
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'org.graalvm.buildtools.native'
+
+    dependencies {
+        implementation("org.graalvm.internal:library-with-reflection:1.5")
+    }
+
+    graalvmNative {
+        metadataRepository {
+            uri(archive)
+        }
+    }
+}
+
+// Waits in its own task, so that the collecting task doesn't hold on to the metadata service meanwhile
+def cacheEntry = new File(gradle.gradleUserHomeDir, "native-build-tools/repositories/" + FileUtils.hashFor(archive.toURI()))
+def awaitExtraction = tasks.register('awaitExtraction') {
+    doLast {
+        def deadline = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos()
+        // The extraction directory is an implementation detail: look for the first archive entry at any plausible depth
+        while (![cacheEntry, *(cacheEntry.listFiles() ?: [])].any { parent ->
+            parent.listFiles()?.any { new File(it, "$FILLER_DIRECTORY").directory }
+        }) {
+            if (System.nanoTime() > deadline) {
+                throw new GradleException("The extraction of the metadata repository didn't start")
+            }
+            Thread.sleep(1)
+        }
+    }
+}
+
+project(':second') {
+    tasks.named('collectReachabilityMetadata') {
+        dependsOn(awaitExtraction)
+    }
+}
+        """
+
+        when:
+        run 'collectReachabilityMetadata', '--parallel', '--max-workers=4'
+
+        then:
+        tasks {
+            succeeded ':first:collectReachabilityMetadata', ':second:collectReachabilityMetadata'
+        }
+
+        and: "each project gets the complete metadata"
+        def expected = metadataConfig(new File("../samples/native-config-integration/config-directory").toPath()).text
+        metadataOutput("first").text == expected
+        metadataOutput("second").text == expected
+    }
+
+    // Whatever an interrupted build leaves in the cache must not be reused. §FS-resources-and-metadata.3.
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1067")
+    def "ignores the leftovers of an interrupted metadata repository setup"() {
+        given:
+        def archive = file("repo.zip")
+        zipRepository(new File("../samples/native-config-integration/config-directory").toPath(), archive, 0)
+        settingsFile << "rootProject.name = 'interrupted-native-config'"
+        buildFile << """
+import org.graalvm.buildtools.utils.FileUtils
+
+plugins {
+    id 'java'
+    id 'org.graalvm.buildtools.native'
+}
+
+dependencies {
+    implementation("org.graalvm.internal:library-with-reflection:1.5")
+}
+
+def archive = file("repo.zip")
+
+graalvmNative {
+    metadataRepository {
+        uri(archive)
+    }
+}
+
+// Partial extractions, as left behind by plugin versions up to 1.1.22 and by later ones
+def cacheEntry = new File(gradle.gradleUserHomeDir, "native-build-tools/repositories/" + FileUtils.hashFor(archive.toURI()))
+['exploded', 'staging-1/repository'].each { new File(cacheEntry, it + '/org.graalvm.internal').mkdirs() }
+        """
+
+        when:
+        run 'collectReachabilityMetadata'
+
+        then:
+        tasks {
+            succeeded ':collectReachabilityMetadata'
+        }
+        file("build/native-reachability-metadata/META-INF/native-image/org.graalvm.internal/library-with-reflection/1.5/reflect-config.json").exists()
+    }
+
+    // An incomplete download must be repeated instead of being cached. §FS-resources-and-metadata.3.
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1067")
+    @Unroll
+    def "retries a truncated metadata repository download when the server #label its size"() {
+        given: "a server which ends its first response halfway through the archive"
+        def archive = file("repo.zip")
+        zipRepository(new File("../samples/native-config-integration/config-directory").toPath(), archive, 0)
+        def requests = new AtomicInteger()
+        def server = HttpServer.create(new InetSocketAddress(InetAddress.loopbackAddress, 0), 0)
+        server.createContext("/repo.zip") { exchange ->
+            byte[] content = archive.bytes
+            int length = requests.incrementAndGet() == 1 ? content.length.intdiv(2) : content.length
+            // A length of 0 selects a chunked response, which doesn't tell the client how much to expect
+            exchange.sendResponseHeaders(200, announcesSize ? content.length : 0)
+            exchange.responseBody.write(content, 0, length)
+            exchange.close()
+        }
+        server.start()
+
+        and:
+        settingsFile << "rootProject.name = 'truncated-native-config'"
+        buildFile << """
+plugins {
+    id 'java'
+    id 'org.graalvm.buildtools.native'
+}
+
+dependencies {
+    implementation("org.graalvm.internal:library-with-reflection:1.5")
+}
+
+graalvmNative {
+    metadataRepository {
+        uri("http://localhost:${server.address.port}/repo.zip")
+    }
+}
+        """
+
+        when:
+        run 'collectReachabilityMetadata'
+
+        then:
+        tasks {
+            succeeded ':collectReachabilityMetadata'
+        }
+        requests.get() == 2
+
+        cleanup:
+        server?.stop(0)
+
+        where:
+        announcesSize | label
+        true          | "announces"
+        false         | "doesn't announce"
+    }
+
     private static File metadataConfig(Path repository) {
         repository.resolve("org.graalvm.internal/library-with-reflection/1/reflect-config.json").toFile()
+    }
+
+    // A TAR archive which ends between two files extracts without any error. §FS-resources-and-metadata.3.
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1067")
+    def "retries a metadata repository download which is truncated between two files of a TAR archive"() {
+        given: "an archive of two gzip members, the second one providing the metadata"
+        def repository = new File("../samples/native-config-integration/config-directory").toPath()
+        def metadata = metadataConfig(repository).toPath()
+        List<Path> others = Files.walk(repository).withCloseable { files ->
+            files.filter { Files.isRegularFile(it) && it != metadata }.sorted().toList()
+        }
+        byte[] firstMember = gzip(others.collect { tarEntry(repository, it) } as byte[][])
+        byte[] secondMember = gzip(tarEntry(repository, metadata), new byte[1024])
+
+        and: "a server which ends its first response after the first member, without announcing a size"
+        def requests = new AtomicInteger()
+        def server = HttpServer.create(new InetSocketAddress(InetAddress.loopbackAddress, 0), 0)
+        server.createContext("/repo.tar.gz") { exchange ->
+            boolean complete = requests.incrementAndGet() > 1
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.write(firstMember)
+            if (complete) {
+                exchange.responseBody.write(secondMember)
+            }
+            exchange.close()
+        }
+        server.start()
+
+        and:
+        settingsFile << "rootProject.name = 'truncated-tar-native-config'"
+        buildFile << """
+plugins {
+    id 'java'
+    id 'org.graalvm.buildtools.native'
+}
+
+dependencies {
+    implementation("org.graalvm.internal:library-with-reflection:1.5")
+}
+
+graalvmNative {
+    metadataRepository {
+        uri("http://localhost:${server.address.port}/repo.tar.gz")
+    }
+}
+        """
+
+        when:
+        run 'collectReachabilityMetadata'
+
+        then:
+        tasks {
+            succeeded ':collectReachabilityMetadata'
+        }
+        requests.get() == 2
+        file("build/native-reachability-metadata/META-INF/native-image/org.graalvm.internal/library-with-reflection/1.5/reflect-config.json").text == metadata.toFile().text
+
+        cleanup:
+        server?.stop(0)
+    }
+
+    // A rejected repository must not stay in the cache. §FS-resources-and-metadata.3.
+    @Issue("https://github.com/graalvm/native-build-tools/issues/1067")
+    @Unroll
+    def "uses a metadata repository archive which replaces #label"() {
+        given:
+        def repository = new File("../samples/native-config-integration/config-directory").toPath()
+        def archive = file("repo.zip")
+        if (empty) {
+            new ZipOutputStream(archive.newOutputStream()).close()
+        } else {
+            zipRepository(repository.resolve("org.graalvm.internal"), archive, 0)
+        }
+        settingsFile << "rootProject.name = 'replaced-native-config'"
+        buildFile << """
+plugins {
+    id 'java'
+    id 'org.graalvm.buildtools.native'
+}
+
+dependencies {
+    implementation("org.graalvm.internal:library-with-reflection:1.5")
+}
+
+graalvmNative {
+    metadataRepository {
+        uri(file("repo.zip"))
+    }
+}
+        """
+
+        when:
+        fails 'collectReachabilityMetadata'
+
+        then: "the error names the archive instead of a temporary directory"
+        // Gradle resolves aliases of the temporary directory, which macOS and Windows use
+        def archiveUri = archive.toPath().toRealPath().toFile().toURI()
+        errorOutputContains("The configured GraalVM reachability metadata repository at ${archiveUri} does not contain a 'schemas' directory")
+
+        when:
+        zipRepository(repository, archive, 0)
+        run 'collectReachabilityMetadata'
+
+        then:
+        tasks {
+            succeeded ':collectReachabilityMetadata'
+        }
+        file("build/native-reachability-metadata/META-INF/native-image/org.graalvm.internal/library-with-reflection/1.5/reflect-config.json").exists()
+
+        where:
+        label                      | empty
+        "an empty one"             | true
+        "one which has no schemas" | false
+    }
+
+    /**
+     * Creates a regular file entry of a TAR archive: a header block, then the contents padded to full blocks.
+     */
+    private static byte[] tarEntry(Path repository, Path file) {
+        byte[] content = Files.readAllBytes(file)
+        def entry = new byte[512 + content.length + Math.floorMod(-content.length, 512)]
+        def put = { int offset, String value -> System.arraycopy(value.bytes, 0, entry, offset, value.length()) }
+        put(0, repository.relativize(file).toString().replace(File.separator, "/"))
+        put(100, "0000644")
+        put(108, "0000000")
+        put(116, "0000000")
+        put(124, String.format("%011o", content.length))
+        put(136, "00000000000")
+        put(148, " " * 8)
+        put(156, "0")
+        put(257, "ustar")
+        put(263, "00")
+        int checksum = (0..<512).sum { entry[it] & 0xff } as int
+        put(148, String.format("%06o", checksum) + "\0 ")
+        System.arraycopy(content, 0, entry, 512, content.length)
+        entry
+    }
+
+    private static byte[] gzip(byte[]... contents) {
+        def out = new ByteArrayOutputStream()
+        new GZIPOutputStream(out).withCloseable { gzip -> contents.each { gzip.write(it) } }
+        out.toByteArray()
+    }
+
+    /**
+     * Zips a repository after many small files, which Gradle extracts first because it visits archives in alphabetical order.
+     */
+    private static void zipRepository(Path repository, File archive, int fillerCount) {
+        new ZipOutputStream(archive.newOutputStream()).withCloseable { zip ->
+            fillerCount.times {
+                zip.putNextEntry(new ZipEntry("$FILLER_DIRECTORY/${it}.json"))
+                zip << "{}"
+                zip.closeEntry()
+            }
+            Files.walk(repository).withCloseable { files ->
+                files.filter { Files.isRegularFile(it) }.sorted().forEach {
+                    zip.putNextEntry(new ZipEntry(repository.relativize(it).toString().replace(File.separator, "/")))
+                    zip << Files.readAllBytes(it)
+                    zip.closeEntry()
+                }
+            }
+        }
     }
 
     private List<String> nativeImageArgsFor(String taskName) {

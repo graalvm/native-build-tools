@@ -1,6 +1,14 @@
 [[changelog]]
 == Changelog
 
+== Release 1.1.23
+
+- Fix failures of parallel Gradle builds in which several projects set up the reachability metadata
+  repository at the same time. Interrupted extractions and truncated downloads are no longer reused
+  by later builds, and neither are archives which are incomplete or not a supported repository.
+  Repositories cached by earlier versions are not reused either, so the first build
+  after upgrading downloads a repository configured by version or URL again and needs network access.
+
 == Release 1.1.12
 
 - Gradle Native Image executable discovery now distinguishes explicitly configured launchers from
