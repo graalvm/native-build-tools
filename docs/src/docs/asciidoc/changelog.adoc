@@ -1,6 +1,10 @@
 [[changelog]]
 == Changelog
 
+== Release 1.1.23
+
+- Fix the Groovy DSL assignment `javaLauncher = ...`, which failed with a `ClassCastException` since 1.1.12.
+
 == Release 1.1.12
 
 - Gradle Native Image executable discovery now distinguishes explicitly configured launchers from
