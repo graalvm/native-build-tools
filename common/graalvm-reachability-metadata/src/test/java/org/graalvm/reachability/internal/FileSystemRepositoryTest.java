@@ -244,6 +244,20 @@ class FileSystemRepositoryTest {
                 + " this module in the metadata repository configuration."), logger.warnings);
     }
 
+    // Protects same-line selection before a cross-line latest fallback. §FS-common-libraries.5.3.2.
+    @Test
+    void untestedVersionUsesTheClosestEntryOnItsLine() {
+        withRepo("repo-lines");
+
+        lookup(q -> {
+            q.useLatestConfigWhenVersionIsUntested();
+            q.forArtifacts("org:lines:1.2");
+        });
+
+        result.hasSinglePath("org/lines/1.0");
+        assertEquals(List.of(), logger.warnings);
+    }
+
     @Test
     void fallbackOnTheSameLineDoesNotWarn() {
         withRepo("repo-lines");
@@ -276,6 +290,7 @@ class FileSystemRepositoryTest {
         assertEquals(List.of(), logger.warnings);
     }
 
+    // A direct query for 1.5 would select 1.0; the requester's version keeps the plain fallback.
     @Test
     void requiredSelectionWithTheRequesterVersionDoesNotWarn() {
         withRepo("repo-lines");

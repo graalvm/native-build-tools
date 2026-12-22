@@ -1,0 +1,4 @@
+[
+  { "tested-versions": ["6.1.1"], "metadata-version": "6.1.1", "allowed-packages": [] },
+  { "tested-versions": ["6.2.0"], "metadata-version": "6.2.0", "allowed-packages": [], "latest": true }
+]

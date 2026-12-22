@@ -138,14 +138,18 @@ falls back to the entry marked `latest` when the query allows it. That entry can
 release line of the library. Its metadata then names classes and members the dependency does not
 have and misses ones it has, so the image builds and fails only at run time.
 
-A version's major line is its leading number: the digits before the first character that is not a
-digit. A version that does not start with a digit has no major line. An index entry covers a major
-line when its `metadata-version` or one of its `tested-versions` is on that line.
+A version's leading numbers are the dot-separated numbers at its start, up to the first other
+character: `4.2.21` for `4.2.21.Final` and `33.7.0` for `33.7.0-jre`. Its major line is the first of
+them and its minor line the first two. A version that does not start with a digit has no line.
+Versions are ordered by their leading numbers, compared one by one, with a missing number counting
+as zero. An index entry covers a major line when its `metadata-version` or one of its
+`tested-versions` is on that line.
 
 #### 5.3.1 Cross-line warning
 
-When the fallback selects, for a module queried directly, an entry that covers no version on the
-dependency's major line although some of its versions have a major line, the repository must
+When the fallback for a module queried directly still selects, after same-line selection
+([§FS-common-libraries.5.3.2](functional-spec.md#532-same-line-selection)), an entry that covers no version on the dependency's major line although some of its
+versions have a major line, the repository must
 report a warning that names the dependency version and the selected metadata version, and says how
 to pin another one. Product plugins must log it at their warning level, whatever level they use
 for other repository messages, so the likely cause of a run-time failure is visible in normal build
@@ -154,6 +158,22 @@ output, as [§root/GOAL-concise-actionable-output](../../docs/spec/goals.md#goal
 A selection made for a required module that is absent from the query ([§FS-common-libraries.5.1](functional-spec.md#51-repository-lookup)) never
 warns: it uses the requiring module's version, which says nothing about the required module's
 release line.
+
+#### 5.3.2 Same-line selection
+
+When the entry marked `latest` covers no version on the dependency's major line, the fallback for a
+module queried directly must first select the entry that lists the tested version closest to the
+dependency's version on its minor line, and failing that on its major line. The closest tested
+version is the highest one not above the dependency's version or, when all are above it, the
+lowest; equal versions keep index order. The selected entry's directory and `override` apply as for
+any other selection. Only when neither line has a tested version does the fallback use `latest`, and
+then [§FS-common-libraries.5.3.1](functional-spec.md#531-cross-line-warning) applies.
+
+Selection is unchanged when `latest` covers the dependency's major line, when the dependency's
+version has no line, or when no entry is marked `latest`. Libraries that resolve within their own
+major line keep their metadata, and only selections that would cross a major version change. A
+required module that is absent from the query keeps the plain fallback, for the reason given in
+[§FS-common-libraries.5.3.1](functional-spec.md#531-cross-line-warning).
 
 ## 6. Missing metadata reporting
 

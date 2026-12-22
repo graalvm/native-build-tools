@@ -42,9 +42,14 @@ package org.graalvm.reachability.internal.index.artifacts;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Protects how release lines are read from version strings. §FS-common-libraries.5.3.
 class VersionLinesTest {
@@ -61,10 +66,53 @@ class VersionLinesTest {
     }
 
     @Test
+    void leadingNumbersStopAtTheFirstOtherCharacter() {
+        assertEquals(numbers(4, 2, 21), VersionLines.leadingNumbers("4.2.21.Final"));
+        assertEquals(numbers(33, 7, 0), VersionLines.leadingNumbers("33.7.0-jre"));
+        assertEquals(numbers(1, 0), VersionLines.leadingNumbers("1.0-rc5"));
+        assertEquals(numbers(), VersionLines.leadingNumbers("r10"));
+    }
+
+    @Test
+    void minorLineIsTheFirstTwoNumbers() {
+        assertEquals(Optional.of("4.2"), VersionLines.minor("4.2.21.Final"));
+        assertEquals(Optional.of("5.0"), VersionLines.minor("5.0.0.Alpha2"));
+        assertEquals(Optional.of("2.0"), VersionLines.minor("2.0"));
+        assertEquals(Optional.empty(), VersionLines.minor("7"));
+        assertEquals(Optional.empty(), VersionLines.minor("r10"));
+    }
+
+    @Test
+    void missingNumbersCountAsZero() {
+        assertEquals(0, VersionLines.compare(numbers(4, 2), numbers(4, 2, 0)));
+        assertTrue(VersionLines.compare(numbers(4, 2, 10), numbers(4, 2, 9)) > 0);
+        assertTrue(VersionLines.compare(numbers(4, 1, 141), numbers(4, 2)) < 0);
+    }
+
+    @Test
+    void closestPrefersTheHighestVersionNotAboveTheRequestedOne() {
+        List<BigInteger> requested = numbers(4, 2, 7);
+        assertTrue(VersionLines.isCloser(numbers(4, 2, 3), numbers(4, 2, 0), requested));
+        assertTrue(VersionLines.isCloser(numbers(4, 2, 7), numbers(4, 2, 3), requested));
+        assertTrue(VersionLines.isCloser(numbers(4, 2, 3), numbers(4, 2, 10), requested));
+        assertFalse(VersionLines.isCloser(numbers(4, 2, 10), numbers(4, 2, 3), requested));
+        assertTrue(VersionLines.isCloser(numbers(4, 2, 8), numbers(4, 2, 10), requested));
+        assertFalse(VersionLines.isCloser(numbers(4, 2, 3), numbers(4, 2, 3), requested));
+    }
+
+    @Test
     void versionWithoutLeadingDigitHasNoMajorLine() {
         assertEquals(Optional.empty(), VersionLines.major("r10"));
         assertEquals(Optional.empty(), VersionLines.major("stable"));
         assertEquals(Optional.empty(), VersionLines.major(""));
         assertEquals(Optional.empty(), VersionLines.major(null));
+    }
+
+    private static List<BigInteger> numbers(long... values) {
+        List<BigInteger> numbers = new ArrayList<>();
+        for (long value : values) {
+            numbers.add(BigInteger.valueOf(value));
+        }
+        return numbers;
     }
 }
