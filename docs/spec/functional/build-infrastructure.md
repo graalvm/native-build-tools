@@ -170,6 +170,29 @@ Build logic may generate CI data, such as functional-test matrices, when that da
 the repository's source layout or version catalog. Generated CI data must stay reproducible from
 the checked-out repository state so workflow behavior can be reviewed alongside code changes.
 
+### 4.2 Maintainer pull requests
+
+A maintainer can have the `graalvmbot` machine account open the pull request for their own
+branch. The maintainer then is not the pull request's author, so they can review and approve their
+own change when no other reviewer is available. The pull request body names the maintainer as the
+author, so nobody mistakes their approval for an independent review.
+
+- A push opens a pull request only when the `MAINTAINER_PR_BRANCHES` repository variable lists
+  the pusher with a branch pattern that matches the pushed branch. The variable is a
+  comma-separated list of `login:pattern` entries, where patterns follow GitHub's branch-filter
+  globs. An empty or unset variable turns the behavior off.
+- The pull request targets `master`. Its title and body come from
+  `.github/maintainer-pr-template.md`: the title names the branch without the maintainer's prefix,
+  and the body lists the branch's commit subjects and names the maintainer. The maintainer then
+  replaces the placeholder title and body with a description of the change.
+- A branch with no commits over `master` opens nothing, and later pushes to a branch with an open
+  pull request leave that pull request unchanged.
+- The pushed branch cannot change the code that runs with the bot's credentials: the gate, the
+  renderer and the template are always read from `master`.
+
+The bot's credentials come from the `GRAALBOT_PR_TOKEN` repository secret: a `graalvmbot` token
+that can create pull requests in this repository.
+
 ## 5. Release and publication
 
 Release infrastructure publishes Native Build Tools artifacts and documentation while keeping

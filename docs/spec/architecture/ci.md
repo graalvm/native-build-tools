@@ -122,3 +122,18 @@ the module-specific build report directories.
 a separate GraalVM used by functional and native tests, and optionally configures push access for
 documentation or snapshot deployment workflows. PR test workflows should use this action instead
 of duplicating Java and GraalVM setup.
+
+## 7. Maintainer pull request workflow
+
+`maintainer-open-pr.yml` implements [§FS-build-infrastructure.4.2](../functional/build-infrastructure.md#42-maintainer-pull-requests). It runs on pushes to namespaced
+branches (`*/**`), so pushes to `master` and other unnamespaced branches never start it. Its job
+condition checks whether `MAINTAINER_PR_BRANCHES` names the pusher, so an unlisted push starts no
+runner.
+
+The job reads `.github/workflows/scripts/match-maintainer-branch.py`,
+`.github/workflows/scripts/render-maintainer-pr.py` and `.github/maintainer-pr-template.md` from
+`master`, never from the pushed branch, and takes only commit subjects from the pushed branch. The
+gate script matches the pusher and branch against the allowlist and derives the branch's short
+name. The renderer fills in the template. The last step, the only one that sees
+`GRAALBOT_PR_TOKEN`, opens the pull request with `gh pr create` unless one is already open for the
+branch. The workflow's own `GITHUB_TOKEN` stays read-only, and runs are serialized per branch.
