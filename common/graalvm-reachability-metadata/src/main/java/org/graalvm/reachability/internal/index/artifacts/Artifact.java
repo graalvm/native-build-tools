@@ -40,6 +40,8 @@
  */
 package org.graalvm.reachability.internal.index.artifacts;
 
+import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -79,6 +81,36 @@ public class Artifact {
 
     public boolean isDefaultFor(String version) {
         return defaultForPattern != null && defaultForPattern.matcher(version).matches();
+    }
+
+    /**
+     * Returns the major line of a version when this entry covers no version on it. §FS-common-libraries.5.3.1.
+     *
+     * @param version the requested version
+     * @return the uncovered major line, or empty if this entry covers it or no line can be determined
+     */
+    Optional<String> uncoveredMajorLine(String version) {
+        Optional<String> major = VersionLines.major(version);
+        if (major.isEmpty()) {
+            return Optional.empty();
+        }
+        boolean hasMajorLine = false;
+        for (String covered : coveredVersions()) {
+            Optional<String> coveredMajor = VersionLines.major(covered);
+            if (coveredMajor.equals(major)) {
+                return Optional.empty();
+            }
+            hasMajorLine |= coveredMajor.isPresent();
+        }
+        return hasMajorLine ? major : Optional.empty();
+    }
+
+    private Set<String> coveredVersions() {
+        Set<String> covered = new LinkedHashSet<>(versions);
+        if (directory != null) {
+            covered.add(directory);
+        }
+        return covered;
     }
 
     public boolean isNotForNativeImage(String version) {

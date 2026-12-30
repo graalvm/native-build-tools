@@ -31,6 +31,8 @@ the requiring module's output. When no URI or version is pinned, the Gradle defa
 the repository-wide freshness goal in [§root/GOAL-fresh-metadata](../../../docs/spec/goals.md#goal-fresh-metadata-users-can-fetch-the-latest-graalvm-reachability-metadata).
 Normal Gradle output must identify the selected metadata repository version
 or, when a version is not known for a local path or arbitrary URL, the selected repository source.
+Cross-line warnings from [§common/FS-common-libraries.5.3.1](../../../common/docs/functional-spec.md#531-cross-line-warning) must be logged at Gradle's warning
+level, although other repository messages default to debug.
 This keeps important integration state visible without flooding build logs, as required by
 [§root/GOAL-concise-actionable-output](../../../docs/spec/goals.md#goal-concise-actionable-output-build-output-is-concise-actionable-and-token-efficient).
 

@@ -1,6 +1,13 @@
 [[changelog]]
 == Changelog
 
+== Release 1.1.23
+
+- Warn when the reachability metadata repository has no metadata for a dependency version and the
+  metadata marked as latest was not tested with that version's major line, because the image may
+  then fail at run time. Both plugins log this at the warning level; other repository messages keep
+  their level.
+
 == Release 1.1.12
 
 - Gradle Native Image executable discovery now distinguishes explicitly configured launchers from
