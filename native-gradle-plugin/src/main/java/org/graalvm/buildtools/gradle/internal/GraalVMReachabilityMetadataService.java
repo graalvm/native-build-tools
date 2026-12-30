@@ -42,6 +42,7 @@ package org.graalvm.buildtools.gradle.internal;
 
 import org.graalvm.buildtools.utils.ExponentialBackoff;
 import org.graalvm.buildtools.utils.FileUtils;
+import org.graalvm.buildtools.utils.SchemaValidationUtils;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.GraalVMReachabilityMetadataRepository;
 import org.graalvm.reachability.Query;
@@ -54,17 +55,17 @@ import org.gradle.api.logging.LogLevel;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Property;
+import org.gradle.api.resources.ReadableResource;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
 
 import javax.inject.Inject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.channels.Channels;
-import java.nio.channels.ReadableByteChannel;
+import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -80,6 +81,7 @@ import java.util.function.Supplier;
 
 public abstract class GraalVMReachabilityMetadataService implements BuildService<GraalVMReachabilityMetadataService.Params>, GraalVMReachabilityMetadataRepository {
     private static final Logger LOGGER = Logging.getLogger(GraalVMReachabilityMetadataService.class);
+    private static final int TAR_END_MARKER_SIZE = 2 * 512;
 
     private final GraalVMReachabilityMetadataRepository repository;
 
@@ -121,60 +123,90 @@ public abstract class GraalVMReachabilityMetadataService implements BuildService
         if (uri.getScheme().equals("file")) {
             File localFile = new File(uri);
             if (FileSystemRepository.isSupportedArchiveFormat(path)) {
-                return newRepositoryFromZipFile(cacheKey, localFile, logLevel);
+                return newRepositoryFromCache(uri, cacheKey, stagingDir -> extract(localFile, stagingDir.resolve("repository")), logLevel);
             }
             return newRepositoryFromDirectory(localFile.toPath(), logLevel);
         }
         String format = FileSystemRepository.getArchiveFormat(path);
         if (format != null) {
-            File zipped = getParameters().getCacheDir().file(cacheKey + "/archive" + format).get().getAsFile();
-            if (!zipped.exists()) {
-                File cacheDirParent = zipped.getParentFile();
-                if (cacheDirParent.exists()) {
-                    if (!cacheDirParent.isDirectory()) {
-                        throw new RuntimeException("Cache directory path must not exist or must be a directory: " + cacheDirParent.getAbsolutePath());
-                    }
-                } else {
-                    try {
-                        Files.createDirectories(cacheDirParent.toPath());
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                }
-                ExponentialBackoff.get()
-                    .withMaxRetries(getParameters().getBackoffMaxRetries().get())
-                    .withInitialWaitPeriod(Duration.ofMillis(getParameters().getInitialBackoffMillis().get()))
-                    .execute(() -> {
-                        try (ReadableByteChannel readableByteChannel = Channels.newChannel(uri.toURL().openStream())) {
-                            try (FileOutputStream fileOutputStream = new FileOutputStream(zipped)) {
-                                fileOutputStream.getChannel().transferFrom(readableByteChannel, 0, Long.MAX_VALUE);
-                            }
-                        }
-                    });
-            }
-            return newRepositoryFromZipFile(cacheKey, zipped, logLevel);
+            ExponentialBackoff backoff = ExponentialBackoff.get()
+                .withMaxRetries(getParameters().getBackoffMaxRetries().get())
+                .withInitialWaitPeriod(Duration.ofMillis(getParameters().getInitialBackoffMillis().get()));
+            // The archive isn't cached: one which can't be extracted has to be downloaded again. §FS-resources-and-metadata.3.
+            return newRepositoryFromCache(uri, cacheKey, stagingDir -> backoff.supply(() -> {
+                Path attemptDir = Files.createTempDirectory(stagingDir, "attempt-");
+                Path archive = attemptDir.resolve("archive" + format);
+                download(uri, archive);
+                return extract(archive.toFile(), attemptDir.resolve("repository"));
+            }), logLevel);
         }
         throw new UnsupportedOperationException("Remote URI must point to a zip, a tar.gz or tar.bz2 file");
     }
 
-    private FileSystemRepository newRepositoryFromZipFile(String cacheKey, File localFile, LogLevel logLevel) {
-        File explodedEntry = getParameters().getCacheDir().file(cacheKey + "/exploded").get().getAsFile();
-        if (!explodedEntry.exists()) {
-            if (explodedEntry.getParentFile().isDirectory() || explodedEntry.getParentFile().mkdirs()) {
-                LOGGER.info("Extracting {} to {}", localFile, explodedEntry);
-                getFileOperations().copy(spec -> {
-                    if (localFile.getName().endsWith(".zip")) {
-                        spec.from(getArchiveOperations().zipTree(localFile));
-                    } else if (localFile.getName().endsWith(".tar.gz")) {
-                        spec.from(getArchiveOperations().tarTree(localFile));
-                    } else if (localFile.getName().endsWith(".tar.bz2")) {
-                        spec.from(getArchiveOperations().tarTree(localFile));
-                    }
-                    spec.into(explodedEntry);
-                });
+    private FileSystemRepository newRepositoryFromCache(URI uri, String cacheKey, AtomicCacheEntry.Producer producer, LogLevel logLevel) {
+        Path entry = getParameters().getCacheDir().dir(cacheKey).get().getAsFile().toPath().resolve("repository");
+        Path repositoryDir = AtomicCacheEntry.getOrCreate(entry, stagingDir -> {
+            Path produced = producer.produce(stagingDir);
+            // A rejected repository must not be cached: its archive may be fixed later. §FS-resources-and-metadata.3.
+            SchemaValidationUtils.validateSchemas(produced, uri.toString());
+            return produced;
+        }, dir -> getFileOperations().delete(spec -> spec.delete(dir)));
+        return newRepositoryFromDirectory(repositoryDir, logLevel);
+    }
+
+    private Path extract(File archive, Path target) throws IOException {
+        LOGGER.info("Extracting {} to {}", archive, target);
+        if (!archive.getName().endsWith(".zip")) {
+            checkTarIsComplete(archive);
+        }
+        Files.createDirectory(target);
+        getFileOperations().copy(spec -> {
+            if (archive.getName().endsWith(".zip")) {
+                spec.from(getArchiveOperations().zipTree(archive));
+            } else if (archive.getName().endsWith(".tar.gz")) {
+                spec.from(getArchiveOperations().tarTree(archive));
+            } else if (archive.getName().endsWith(".tar.bz2")) {
+                spec.from(getArchiveOperations().tarTree(archive));
+            }
+            spec.into(target);
+        });
+        return target;
+    }
+
+    /**
+     * Extracting a TAR archive which ends between two of its files doesn't fail, but misses the remaining files.
+     * Complete archives end with at least two blocks of zeros. §FS-resources-and-metadata.3.
+     */
+    private void checkTarIsComplete(File archive) throws IOException {
+        ReadableResource tar = archive.getName().endsWith(".tar.gz")
+            ? getArchiveOperations().gzip(archive)
+            : getArchiveOperations().bzip2(archive);
+        long trailingZeros = 0;
+        try (InputStream inputStream = tar.read()) {
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = inputStream.read(buffer)) != -1) {
+                for (int i = 0; i < length; i++) {
+                    trailingZeros = buffer[i] == 0 ? trailingZeros + 1 : 0;
+                }
             }
         }
-        return newRepositoryFromDirectory(explodedEntry.toPath(), logLevel);
+        if (trailingZeros < TAR_END_MARKER_SIZE) {
+            throw new IOException("Incomplete archive " + archive + ": the end of the TAR archive is missing");
+        }
+    }
+
+    private static void download(URI uri, Path target) throws IOException {
+        URLConnection connection = uri.toURL().openConnection();
+        long expectedSize = connection.getContentLengthLong();
+        long actualSize;
+        try (InputStream inputStream = connection.getInputStream()) {
+            actualSize = Files.copy(inputStream, target);
+        }
+        // A connection closed early looks like a regular end of stream. §FS-resources-and-metadata.3.
+        if (expectedSize >= 0 && actualSize != expectedSize) {
+            throw new IOException("Incomplete download of " + uri + ": expected " + expectedSize + " bytes but got " + actualSize);
+        }
     }
 
     private FileSystemRepository newRepositoryFromDirectory(Path path, LogLevel logLevel) {

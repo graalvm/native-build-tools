@@ -122,11 +122,22 @@ public final class SchemaValidationUtils {
      * @param repoRoot the root path of the exploded repository
      */
     public static void validateSchemas(Path repoRoot) {
+        validateSchemas(repoRoot, repoRoot.toAbsolutePath().toString());
+    }
+
+    /**
+     * Does the same as {@link #validateSchemas(Path)} for a repository which users know under
+     * another location than the directory it is read from.
+     *
+     * @param repoRoot the root path of the exploded repository
+     * @param location the location of the repository to report in error messages
+     */
+    public static void validateSchemas(Path repoRoot, String location) {
         Path schemasDir = repoRoot.resolve("schemas");
 
         if (!Files.isDirectory(schemasDir)) {
             String message = "The configured GraalVM reachability metadata repository at "
-                + repoRoot.toAbsolutePath()
+                + location
                 + " does not contain a 'schemas' directory. "
                 + "Requires GraalVM Reachability Metadata 0.3.33 or newer which packages the required schemas.";
             throw new IllegalStateException(message);
@@ -151,7 +162,7 @@ public final class SchemaValidationUtils {
 
         if (requiredSchemasFound > REQUIRED_SCHEMAS.length) {
             String message = "The configured GraalVM reachability metadata repository at "
-                    + repoRoot.toAbsolutePath()
+                    + location
                     + " contains more schema files than supported by this version of Native Build Tools. "
                     + "Found " + requiredSchemasFound + " files under 'schemas' (excluding optional reachability-metadata-schema) but exactly "
                     + REQUIRED_SCHEMAS.length + " are supported. "
@@ -186,7 +197,7 @@ public final class SchemaValidationUtils {
 
         if (!missing.isEmpty()) {
             String message = "The configured GraalVM reachability metadata repository at "
-                + repoRoot.toAbsolutePath()
+                + location
                 + " is missing required schema files (exact major version required): "
                 + String.join(", ", missing)
                 + ". If you customized metadataRepository (uri/url/version/localPath), please point it to the latest official release.";
@@ -195,7 +206,7 @@ public final class SchemaValidationUtils {
 
         if (!metadataTooOld.isEmpty()) {
             String message = "The configured GraalVM reachability metadata repository at "
-                + repoRoot.toAbsolutePath()
+                + location
                 + " provides schema files with an older major version than required by this version of Native Build Tools: "
                 + String.join("; ", metadataTooOld)
                 + ". Please update your reachability metadata repository.";
@@ -204,7 +215,7 @@ public final class SchemaValidationUtils {
 
         if (!toolsTooOld.isEmpty()) {
             String message = "The configured GraalVM reachability metadata repository at "
-                + repoRoot.toAbsolutePath()
+                + location
                 + " provides schema files with a newer major version than supported by this version of Native Build Tools: "
                 + String.join("; ", toolsTooOld)
                 + ". Please update your Native Build Tools to a newer version.";
