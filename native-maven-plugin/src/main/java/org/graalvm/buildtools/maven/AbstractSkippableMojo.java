@@ -58,7 +58,12 @@ public abstract class AbstractSkippableMojo extends AbstractMojo {
             getLog().info("Skipping native Maven plugin goal (parameter 'skip' is true).");
             return;
         }
+        initialize();
         executeInternal();
+    }
+
+    protected void initialize() throws MojoExecutionException, MojoFailureException {
+        // Only some instances need this.
     }
 
     protected abstract void executeInternal() throws MojoExecutionException, MojoFailureException;

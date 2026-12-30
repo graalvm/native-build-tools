@@ -44,6 +44,8 @@ package org.graalvm.buildtools.maven;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.BuildPluginManager;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.descriptor.PluginDescriptor;
 import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -61,6 +63,7 @@ import org.graalvm.buildtools.VersionInfo;
 import org.graalvm.buildtools.maven.config.MetadataRepositoryConfiguration;
 import org.graalvm.buildtools.utils.ExponentialBackoff;
 import org.graalvm.buildtools.utils.FileUtils;
+import org.graalvm.buildtools.utils.NativeImageConfigurationUtils;
 import org.graalvm.reachability.DirectoryConfiguration;
 import org.graalvm.reachability.GraalVMReachabilityMetadataRepository;
 import org.graalvm.reachability.internal.FileSystemRepository;
@@ -105,6 +108,14 @@ public abstract class AbstractNativeMojo extends AbstractSkippableMojo {
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     protected MavenProject project;
 
+    /**
+     * Under normal circumstances the native-image executable will be located using the available environment.
+     * In some cases it is desirable to override the location of the native-image executable.
+     * One usecase is to start the native-image executable in a docker environment instead of being locally installed.
+     */
+    @Parameter(property = "nativeImageExecutable")
+    protected Path nativeImageExecutable;
+
     @Parameter(defaultValue = "${project.build.directory}/graalvm-reachability-metadata", required = true)
     protected File reachabilityMetadataOutputDirectory;
 
@@ -139,6 +150,14 @@ public abstract class AbstractNativeMojo extends AbstractSkippableMojo {
     @Inject
     protected AbstractNativeMojo() {
         metadataRepositoryConfigurations = new HashSet<>();
+    }
+
+    @Override
+    protected void initialize() throws MojoExecutionException, MojoFailureException {
+        super.initialize();
+        if (nativeImageExecutable != null) {
+            NativeImageConfigurationUtils.overrideNativeImage(nativeImageExecutable);
+        }
     }
 
     protected boolean isMetadataRepositoryEnabled() {
