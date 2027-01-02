@@ -62,10 +62,39 @@ import java.util.stream.Stream;
 public abstract class NativeImageConfigurationUtils implements SharedConstants {
     public static final String NATIVE_TESTS_EXE = "native-tests" + EXECUTABLE_EXTENSION;
     public static final String MAVEN_GROUP_ID = "org.graalvm.buildtools";
+    public static Path nativeImageExeOverride;
     public static Path nativeImageExeCache;
     public static Path nativeImageExeCacheSupportingToolchain;
 
+    public static void overrideNativeImage(Path nativeImage) {
+        nativeImageExeOverride = nativeImage;
+    }
+
+    public static Path getNativeImageOverride(Logger logger) throws MojoExecutionException {
+        if (nativeImageExeOverride == null) {
+            // Not set
+            return null;
+        }
+        // Set --> It is any good?
+        if (!Files.exists(nativeImageExeOverride)) {
+            throw new MojoExecutionException("The provided override for the " + NATIVE_IMAGE_EXE + " was not found: " + nativeImageExeOverride);
+        }
+
+        if (!Files.isExecutable(nativeImageExeOverride)) {
+            throw new MojoExecutionException("The provided override for the " + NATIVE_IMAGE_EXE + " is not executable: " + nativeImageExeOverride);
+        }
+
+        logger.debug("Using nativeImageExeOverride = " + nativeImageExeOverride);
+
+        return nativeImageExeOverride;
+    }
+
     public static Path getJavaHomeNativeImage(String javaHomeVariable, Boolean failFast, Logger logger) throws MojoExecutionException {
+        Path nativeImageOverride = getNativeImageOverride(logger);
+        if (nativeImageOverride != null) {
+            return nativeImageOverride;
+        }
+
         String graalHome = System.getenv(javaHomeVariable);
         if (graalHome == null) {
             return null;
@@ -116,6 +145,11 @@ public abstract class NativeImageConfigurationUtils implements SharedConstants {
             return nativeImageExeCacheSupportingToolchain;
         }
 
+        nativeImageExeCacheSupportingToolchain = getNativeImageOverride(logger);
+        if (nativeImageExeCacheSupportingToolchain != null) {
+            return nativeImageExeCacheSupportingToolchain;
+        }
+
         Path nativeImage = getToolchainNativeImage(logger, toolchainManager, session, enforceToolchain);
         if (nativeImage != null) {
             nativeImageExeCacheSupportingToolchain = nativeImage;
@@ -127,6 +161,11 @@ public abstract class NativeImageConfigurationUtils implements SharedConstants {
     }
 
     public static Path getToolchainNativeImage(Logger logger, ToolchainManager toolchainManager, MavenSession session, boolean enforceToolchain) throws MojoExecutionException {
+        Path nativeImageExeOverride = getNativeImageOverride(logger);
+        if (nativeImageExeOverride != null) {
+            return nativeImageExeOverride;
+        }
+
         final Toolchain toolchain = toolchainManager.getToolchainFromBuildContext("jdk", session);
 
         if (toolchain != null) {
@@ -157,6 +196,11 @@ public abstract class NativeImageConfigurationUtils implements SharedConstants {
     }
 
     public static Path getNativeImage(Logger logger) throws MojoExecutionException {
+        if (nativeImageExeCache != null) {
+            return nativeImageExeCache;
+        }
+
+        nativeImageExeCache = getNativeImageOverride(logger);
         if (nativeImageExeCache != null) {
             return nativeImageExeCache;
         }
